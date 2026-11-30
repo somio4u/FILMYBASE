@@ -151,12 +151,11 @@ export function slotState({ approved, generations, blocked }) {
 }
 
 export async function buildShotManifest(db, projectId) {
-  // Projects made before screenplay versions existed get version 1 the first time they are read.
-  let version = await currentScreenplayVersion(db, projectId);
-  if (!version) {
-    const registered = await registerScreenplayVersion(db, projectId, "migrated");
-    if (registered.version) version = await currentScreenplayVersion(db, projectId);
-  }
+  // READ-ONLY (Phase 2.6). A project made before screenplay versions existed has none yet; reading the manifest used to
+  // create "version 1" as a side effect of a GET. Now the manifest only says a version is waiting to be recorded
+  // (needs_version_registration) and the screen records it with POST .../screenplay-versions/register (free, no AI).
+  const version = await currentScreenplayVersion(db, projectId);
+  const needsVersionRegistration = !version && (await screenplayFingerprint(db, projectId)).sceneCount > 0;
   const blueprint = await latestBlueprint(db, projectId);
   const shots = await listShots(db, projectId);
   const assetRows = (await db.query(
@@ -231,6 +230,7 @@ export async function buildShotManifest(db, projectId) {
   return {
     project_id: projectId,
     screenplay_version: version?.version ?? null,
+    needs_version_registration: needsVersionRegistration,
     blueprint: blueprint ? { version: blueprint.version, status: blueprint.status, screenplay_version: blueprint.screenplay_version } : null,
     totals: {
       scenes: sceneCodes.length, shots: shotEntries.length, planned_duration_ms: cursor,
@@ -270,6 +270,13 @@ export function registerBlueprintRoutes(app, db, requireRole) {
 
   app.get("/api/production/:projectId/manifest", admin, wrap(async (req, res) => {
     res.json(await buildShotManifest(db, await project(req)));
+  }));
+
+  // The explicit, free (no AI) step that records "version 1" for a project made before screenplay versions existed.
+  // Reading the manifest used to do this by itself. Safe to repeat: it records a version only if the screenplay is new.
+  app.post("/api/production/:projectId/screenplay-versions/register", admin, wrap(async (req, res) => {
+    const registered = await registerScreenplayVersion(db, await project(req), "migrated");
+    res.json({ version: registered.version, changed: registered.changed });
   }));
 
   app.get("/api/production/:projectId/screenplay-versions", admin, wrap(async (req, res) => {

@@ -1,3 +1,13 @@
+                    <ScreenplayDownload
+                      className="cancel-button floating-agent-download"
+                      backendUrl={BACKEND_URL}
+                      runId={runId}
+                      format={downloadFormat}
+                      language={downloadLanguage}
+                      label={downloadLanguage === 'or' ? t.floatingAgentDownloadButton : t.floatingAgentTranslateDownloadButton}
+                    />
+import AiMovieMaintenance from './AiMovieMaintenance.jsx'
+import ScreenplayDownload from './ScreenplayDownload.jsx'
 import MoneyMeter from './MoneyMeter.jsx'
 import SmartScheduler from './SmartScheduler.jsx'
 import AdPapers from './AdPapers.jsx'
@@ -100,6 +110,21 @@ function AnalyzingProgressBar({ active, label, estimatedSeconds = 30 }) {
 // Env-driven so the same build works against localhost in dev and the
 // deployed Render backend in production (set VITE_BACKEND_URL at build time).
 const BACKEND_URL = import.meta.env.VITE_BACKEND_URL || 'http://localhost:4000'
+// Reads a project's drafts. Reading never records anything: a project with no Draft 1 record yet comes back as needsSetup, and this
+// asks for the explicit free POST /api/drafts/ensure once, then reads again.
+async function fetchProjectDrafts(module, ref) {
+  let r = await fetch(`${BACKEND_URL}/api/drafts?module=${module}&projectRef=${ref}`)
+  if (r.ok) {
+    const d = await r.json()
+    if (!d.needsSetup) return d
+    const made = await fetch(`${BACKEND_URL}/api/drafts/ensure`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ module, projectRef: ref }) })
+    if (!made.ok) return d
+    r = await fetch(`${BACKEND_URL}/api/drafts?module=${module}&projectRef=${ref}`)
+    return r.ok ? r.json() : d
+  }
+  return null
+}
+
 const CURRENT_CONCEPT_STORAGE_KEY = 'filmmaking-app:currentConceptId'
 // shown on a beat that "Write the whole screenplay" approved for the person (it can still be read and changed; "Approve all" is the person's own sign-off)
 const AI_MOVIE_AUTO_APPROVED_NOTE = { en: '🤖 approved automatically — not read by you yet', hi: '🤖 अपने आप approve हुआ — आपने अभी पढ़ा नहीं', or: '🤖 ନିଜେ ନିଜେ ଅନୁମୋଦିତ — ଆପଣ ଏବେ ପଢ଼ିନାହାଁନ୍ତି' }
@@ -9202,6 +9227,8 @@ function App() {
   const [viewedEpisode, setViewedEpisode] = useState({ index: 0, count: 1 }) // which episode of the script is open (the page below it depends on it)
   const [isAnalyzingAiMovie, setIsAnalyzingAiMovie] = useState(false)
   const [aiMovieAnalyzeError, setAiMovieAnalyzeError] = useState(null)
+  // what the project still needs behind the scenes (reported by the server; nothing is started by opening the project)
+  const [aiMovieMaintenance, setAiMovieMaintenance] = useState(null)
 
   // Second piece: "Proceed" works backward from the detected stage and
   // invents whichever earlier layers are missing, never touching the
@@ -9679,9 +9706,8 @@ function App() {
     try { openLast = localStorage.getItem(OPEN_LAST_KEY) === '1' } catch { /* per-browser convenience */ }
     if (openLast) {
       try {
-        const r = await fetch(`${BACKEND_URL}/api/drafts?module=${module}&projectRef=${id}`)
-        if (r.ok) {
-          const d = await r.json()
+        const d = await fetchProjectDrafts(module, id)
+        if (d) {
           const last = d.drafts.find((x) => x.id === d.activeDraftId && x.status !== 'archived') ?? d.drafts.find((x) => x.status !== 'archived')
           if (last) { continueDraft(last); return }
         }
@@ -9757,8 +9783,8 @@ function App() {
     const ref = module === 'film' ? conceptId : aiMovieProjectId
     if (!ref || currentUser?.role !== 'admin') { setCurrentDraft(null); return undefined }
     let cancelled = false
-    fetch(`${BACKEND_URL}/api/drafts?module=${module}&projectRef=${ref}`)
-      .then((r) => (r.ok ? r.json() : null))
+    fetchProjectDrafts(module, ref)
+      .catch(() => null)
       .then((d) => {
         const mine = d?.drafts?.find((x) => x.projectRef === ref)
         if (!cancelled && mine) {
@@ -9846,11 +9872,26 @@ function App() {
     }
   }
 
-  // A breakdown analyzed before cast tiers/episode numbers existed gets
-  // fixed in the background (see triggerScriptBreakdownAutoBackfill on the
-  // backend) the moment its project is opened — this polls quietly until
-  // that finishes, so the fix actually becomes visible without the user
-  // needing to know to refresh or click anything themselves.
+  // A breakdown analyzed before cast tiers/episode numbers existed can be
+  // fixed in the background (triggerScriptBreakdownAutoBackfill on the
+  // backend), but only after the owner presses the button (see below).
+  // Once it is running, this polls quietly until it finishes, so the fix
+  // becomes visible without a refresh.
+  // Opening a project no longer starts the cast-tier / episode-number AI work by itself: the page reports that it is missing
+  // ('available'), and this runs only when the owner presses the button.
+  async function startScriptBreakdownBackfill() {
+    if (!scriptBreakdown?.id) return
+    try {
+      const response = await fetch(`${BACKEND_URL}/api/script-breakdown/${scriptBreakdown.id}/auto-backfill`, { method: 'POST' })
+      if (!response.ok) return
+      const started = await response.json()
+      setScriptBreakdown((prev) => ({ ...prev, autoBackfillStatus: started.autoBackfillStatus }))
+      if (conceptId && (started.autoBackfillStatus === 'in_progress' || started.autoBackfillStatus === 'retrying_after_failure')) pollForAutoBackfill(conceptId)
+    } catch {
+      // the note and button stay, so it can be pressed again
+    }
+  }
+
   async function pollForAutoBackfill(id) {
     const pollIntervalMs = 10000
     const maxAttempts = 60 // 10 minutes
@@ -10231,12 +10272,25 @@ function App() {
     }
   }
 
+  // The free repair for beats abandoned mid-write (a server restart). Opening a project no longer does this by itself, so the page asks
+  // for it when the project report says some beat is stuck. No AI is used. Returns the project again (or the one it was given).
+  async function repairAiMovieStuckBeats(projectId, data) {
+    if (!(data?.maintenance?.stuckBeats > 0)) return data
+    try {
+      const repaired = await fetch(`${BACKEND_URL}/api/ai-movie/projects/${projectId}/repair-stuck-beats`, { method: 'POST' })
+      if (!repaired.ok) return data
+      const again = await fetch(`${BACKEND_URL}/api/ai-movie/projects/${projectId}`)
+      return again.ok ? await again.json() : data
+    } catch { return data }
+  }
+
   async function loadAiMovieProject(id) {
     setAiMovieAnalyzeError(null)
     setAiMovieFocusedStage(null)
     try {
       const response = await fetch(`${BACKEND_URL}/api/ai-movie/projects/${id}`)
-      const data = await response.json()
+      let data = await response.json()
+      if (response.ok) data = await repairAiMovieStuckBeats(id, data)
 
       if (!response.ok) {
         setAiMovieAnalyzeError(data.error || t.genericError)
@@ -10249,6 +10303,7 @@ function App() {
       }
 
       setAiMovieAnalyzeInput(data.pastedText)
+      setAiMovieMaintenance(data.maintenance ?? null)
       setAiMovieAnalyzeStage(data.detectedStage)
       setAiMovieBackfillResult(data.backfill && Object.keys(data.backfill).length > 0 ? data.backfill : null)
       setAiMovieAssets(data.assets)
@@ -10595,11 +10650,13 @@ function App() {
   // backfill.screenplayBeats rather than one flat stage. Polling just
   // re-fetches the normal project detail until the beat the user needs to
   // see next is actually ready.
-  async function pollAiMovieScreenplayUntilReady(projectId) {
+  async function pollAiMovieScreenplayUntilReady(projectId, idlePolls = 0) {
     try {
       const response = await fetch(`${BACKEND_URL}/api/ai-movie/projects/${projectId}`)
-      const data = await response.json()
+      let data = await response.json()
       if (!response.ok) return
+      data = await repairAiMovieStuckBeats(projectId, data)
+      setAiMovieMaintenance(data.maintenance ?? null)
 
       setAiMovieBackfillResult((prev) => ({ ...(prev ?? {}), screenplayBeats: data.backfill?.screenplayBeats ?? [] }))
       setAiMovieStageStatus(data.stageStatus ?? {}); setAiMovieStageApprovals(data.stageApprovals ?? {})
@@ -10607,8 +10664,11 @@ function App() {
       const beats = data.backfill?.screenplayBeats ?? []
       const currentIndex = beats.findIndex((b) => b.status !== 'approved')
       const stillWaiting = currentIndex !== -1 && (beats[currentIndex].status === 'generating' || beats[currentIndex].status === 'not_started')
-      if (stillWaiting) {
-        setTimeout(() => pollAiMovieScreenplayUntilReady(projectId), 4000)
+      // Reading the project no longer restarts writing by itself, so stop waiting once nothing is actually being written for a few checks.
+      const writingNow = beats.some((b) => b.status === 'generating')
+      const idle = writingNow ? 0 : idlePolls + 1
+      if (stillWaiting && idle < 4) {
+        setTimeout(() => pollAiMovieScreenplayUntilReady(projectId, idle), 4000)
       }
     } catch {
       // A missed poll just tries again on the next click/approve — not
@@ -10635,6 +10695,7 @@ function App() {
       const response = await fetch(`${BACKEND_URL}/api/ai-movie/projects/${projectId}`)
       const data = await response.json()
       if (!response.ok) return
+      setAiMovieMaintenance(data.maintenance ?? null)
       setAiMovieBackfillResult((prev) => ({ ...(prev ?? {}), screenplayBeats: data.backfill?.screenplayBeats ?? [], removedScenes: data.backfill?.removedScenes ?? [] }))
       setAiMovieStageStatus(data.stageStatus ?? {}); setAiMovieStageApprovals(data.stageApprovals ?? {})
     } catch {
@@ -14664,6 +14725,17 @@ function App() {
               </button>
 
               {aiMovieAnalyzeError && <p className="feedback-note">{aiMovieAnalyzeError}</p>}
+              {aiMovieProjectId && (
+                <AiMovieMaintenance
+                  projectId={aiMovieProjectId}
+                  backendUrl={BACKEND_URL}
+                  maintenance={aiMovieMaintenance}
+                  onProject={(data) => {
+                    setAiMovieMaintenance(data.maintenance ?? null)
+                    setAiMovieBackfillResult((prev) => ({ ...(prev ?? {}), ...(data.backfill ?? {}) }))
+                  }}
+                />
+              )}
 
               {aiMovieAnalyzeStage && (
                 <div className="ai-bubble">
@@ -17289,6 +17361,14 @@ function App() {
 
           {scriptBreakdown?.autoBackfillStatus === 'in_progress' && (
             <p className="auto-backfill-banner">{t.autoBackfillInProgressNote}</p>
+          )}
+          {(scriptBreakdown?.autoBackfillStatus === 'available' || scriptBreakdown?.autoBackfillStatus === 'failed_last_time') && (
+            <p className="auto-backfill-banner">
+              {scriptBreakdown.autoBackfillStatus === 'failed_last_time'
+                ? 'The last update of cast tiers and episode numbers did not work. '
+                : 'Cast tiers and episode numbers are missing from this breakdown. Nothing is filled in until you ask. '}
+              <button type="button" onClick={startScriptBreakdownBackfill}>Fill in with AI</button>
+            </p>
           )}
           {scriptBreakdown?.autoBackfillStatus === 'retrying_after_failure' && (
             <p className="auto-backfill-banner retry">{t.autoBackfillRetryingNote}</p>

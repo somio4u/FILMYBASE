@@ -11,7 +11,7 @@ node smoke/run.cjs
 It builds `smoke/main.jsx` with the frontend's own Vite (output `smoke/dist`, git-ignored), serves it on a random local port, opens it in headless Chromium and prints `PASS`/`FAIL` lines (exit code 0 = all passed). Screenshots go to a temporary folder (or `SMOKE_OUT=/some/dir`), never into the repository.
 **Needs Playwright with a Chromium browser available to Node** (`require('playwright')` must resolve). It is not a dependency of this project; in the cloud sandbox it is preinstalled. On another machine install it yourself outside this repo (for example `npm i -g playwright && npx playwright install chromium`), or ask before adding it to the project.
 
-## What it verifies (17 checks, two scenarios)
+## What it verifies (24 checks, four scenarios; C and D are the Phase 2.6 Story Studio "missing details" note)
 Against a **mocked server** (`smoke/main.jsx` replaces `fetch`).
 **Scenario A** walks one old project through: assumed approval → Confirm → failed Prepare → Try again → prepared.
 **Scenario B** (`#conflict`) shows production that holds approved work a changed screenplay would destroy: the approval is worded as an automatic worker's, a read-only preview lists what is protected, and the guarded re-read is refused with a plain message (there is no override button).

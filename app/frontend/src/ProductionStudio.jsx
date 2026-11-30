@@ -3,7 +3,7 @@
 // Every one of them shows the same project header (versions, counts, approvals, running jobs, money), and every one of
 // them reads the same Shot Manifest, so the numbers can never disagree between screens.
 
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import Blueprint from './Blueprint.jsx'
 import TimelineView from './TimelineView.jsx'
 import ImageStudio from './ImageStudio.jsx'
@@ -37,8 +37,18 @@ async function getJson(url) {
 function ProjectHeader({ projectId, backendUrl }) {
   const [manifest, setManifest] = useState(null)
   const [pipeline, setPipeline] = useState(null)
+  const triedRegister = useRef(false)
   const load = useCallback(async () => {
-    const [m, p] = await Promise.all([getJson(`${backendUrl}/api/production/${projectId}/manifest`), getJson(`${backendUrl}/api/production/${projectId}/pipeline`)])
+    let [m, p] = await Promise.all([getJson(`${backendUrl}/api/production/${projectId}/manifest`), getJson(`${backendUrl}/api/production/${projectId}/pipeline`)])
+    // Reading the manifest no longer records "version 1" for a project made before versions existed (a read must not write).
+    // This free, no-AI step records it once, then the header is read again.
+    if (m?.needs_version_registration && !triedRegister.current) {
+      triedRegister.current = true
+      try {
+        const r = await fetch(`${backendUrl}/api/production/${projectId}/screenplay-versions/register`, { method: 'POST' })
+        if (r.ok) m = (await getJson(`${backendUrl}/api/production/${projectId}/manifest`)) ?? m
+      } catch { /* the header just shows no version for now */ }
+    }
     if (m) setManifest(m)
     if (p) setPipeline(p)
   }, [backendUrl, projectId])

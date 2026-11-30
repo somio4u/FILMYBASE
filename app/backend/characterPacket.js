@@ -229,6 +229,11 @@ export async function buildCharacterPacket({ scenes, label, lang = "en", sheetCo
     const kept = await store?.get(key);
     if (kept) { cache.set(key, { at: now, insights: kept }); return { ...packet, insights: kept }; }
   } catch (error) { console.error("Character packet: reading the kept answer failed:", error.message); }
+  // No AI supplied (a download or a WhatsApp link): never make one. The scenes are complete without the extras.
+  if (typeof askModel !== "function") {
+    packet.note = "The character details, arc and emotional graph have not been prepared yet. The scenes below are complete.";
+    return packet;
+  }
   try {
     const facts = sheetFacts(sheetContent, label);
     const raw = await askModel(insightPrompt({ label, scenes: mine, facts, lang }), INSIGHT_SCHEMA);

@@ -15,6 +15,8 @@ import { buildCharacterPacket, createPacketStore, ensurePacketCacheSchema, packe
 import PptxGenJS from "pptxgenjs";
 import { buildCastingPpt } from "./castingPpt.js";
 import { lengthRule } from "./aiMovieLength.js";
+import { describeMaintenance } from "./aiMovieMaintenance.js";
+import { registerMaintenanceRoutes } from "./maintenanceRoutes.js";
 import { RUNNERS as AUTO_PRODUCTION_RUNNERS } from "./autoProduction.js";
 import { buildScreenplayPlainText, countScenes } from "./screenplayText.js";
 import { GROUPS as CASTING_GROUPS, addToCast, buildCast, castFromSheet, findCharacters, gatherScriptEvidence } from "./castingCast.js";
@@ -45,7 +47,10 @@ import { analyzeImportedText, numberedHeadingsToPlain, reportLines } from "./imp
 import { ADD_KIND, PREPARE_PACKETS_KIND, createWriteScenesJobs, publicView as publicWriteJob } from "./writeScenesJobs.js";
 import { WRITE_ALL_KIND, beatIsComplete, planApproveAll, planWriteAll, writeWholeBeat } from "./aiMovieWriteAll.js";
 import { createScreenplayApproval, recordApprovalGuidance } from "./screenplayApproval.js";
-import { createCsrfGuard, trustedOriginsFromEnv } from "./csrfGuard.js";
+import { createCsrfGuard } from "./csrfGuard.js";
+import { createCorsOptions, resolveSecurityConfig } from "./originConfig.js";
+import { createErrorHandler, createErrorSanitiser } from "./errorSanitiser.js";
+import { OAUTH_STATE_COOKIE, createOAuthState, oauthStateCookieOptions } from "./oauthState.js";
 import { registerBlueprintSyncRoutes } from "./blueprintSyncGuard.js";
 import { createInternalCalls } from "./internalCalls.js";
 import { approvalEntry, describeStageApprovals, screenplayContentIdentity, stageWriteSql, stageWriteValues } from "./stageApprovals.js";
@@ -1466,14 +1471,22 @@ function formatWithGenreLabel(format, genre, lang) {
   return `${genreText} feature film`.trim();
 }
 
-// A specific origin (not "*") is required once login uses cookies —
-// browsers refuse to send/accept credentialed cross-origin cookies with a
-// wildcard origin. FRONTEND_URL will be the deployed Vercel URL in
-// production; defaults to the local Vite dev server.
-const FRONTEND_URL = process.env.FRONTEND_URL || "http://localhost:5173";
+// ONE security configuration (originConfig.js) drives CORS, the cross-site-request guard, the security headers and the cookie flags.
+// Production is the default: only an explicit NODE_ENV=development (or test) turns on the local development addresses. In production
+// FRONTEND_URL must be set to the exact https address of the web app; if the configuration is missing or invalid the server refuses to
+// start (the host then keeps the previous working version running) instead of serving with a weak setup.
+let SECURITY;
+try {
+  SECURITY = resolveSecurityConfig(process.env);
+} catch (error) {
+  console.error(`FilmyBase cannot start: ${error.message}`);
+  process.exit(1);
+}
+const FRONTEND_URL = SECURITY.frontendUrl;
 app.disable("x-powered-by");
-app.use(securityHeaders({ production: process.env.NODE_ENV === "production" }));
-app.use(cors({ origin: FRONTEND_URL, credentials: true, exposedHeaders: ["Content-Disposition"] })); // the page reads the file name of a download from this header
+app.use(securityHeaders({ production: SECURITY.hsts }));
+app.use(cors(createCorsOptions(SECURITY)));
+app.use(createErrorSanitiser()); // gives each request a reference number and sanitises every error body on the way out (errorSanitiser.js)
 app.use(cookieParser());
 // CROSS-SITE REQUEST PROTECTION (csrfGuard.js): the login cookie is sent on cross-site requests, so every state-changing request must come from a
 // trusted site (FRONTEND_URL and TRUSTED_ORIGINS, exact origins only) before anything is read, written or sent to an AI provider.
@@ -1482,7 +1495,7 @@ const SESSION_COOKIE = "session_token";
 const internalCalls = createInternalCalls();
 app.use((req, res, next) => { req.internalCall = internalCalls.verify(req); next(); });
 app.use(createCsrfGuard({
-  trustedOrigins: trustedOriginsFromEnv({ ...process.env, FRONTEND_URL }), sessionCookieName: SESSION_COOKIE,
+  trustedOrigins: SECURITY.trustedOrigins, sessionCookieName: SESSION_COOKIE,
   onReject: (info) => console.warn(`Refused a cross-site request: ${info.method} ${info.path} (${info.reason}, origin ${info.origin ?? "none"})`),
 }));
 // A pasted-in screenplay (the /import-screenplay-for-production text route)
@@ -1782,8 +1795,8 @@ app.post("/api/auth/login", async (req, res) => {
 
   res.cookie(SESSION_COOKIE, token, {
     httpOnly: true,
-    secure: process.env.NODE_ENV === "production",
-    sameSite: process.env.NODE_ENV === "production" ? "none" : "lax",
+    secure: SECURITY.cookie.secure,
+    sameSite: SECURITY.cookie.sameSite,
     expires: expiresAt,
   });
   res.json({ name: user.name, username: user.username, role: user.role, conceptId: user.concept_id, ...(req.body?.returnToken === true ? { sessionToken: token } : {}) });
@@ -1792,7 +1805,7 @@ app.post("/api/auth/login", async (req, res) => {
 app.post("/api/auth/logout", async (req, res) => {
   const token = sessionTokenOf(req, SESSION_COOKIE);
   if (token) await db.query("DELETE FROM sessions WHERE token = $1", [token]);
-  res.clearCookie(SESSION_COOKIE);
+  res.clearCookie(SESSION_COOKIE, { secure: SECURITY.cookie.secure, sameSite: SECURITY.cookie.sameSite, httpOnly: true });
   res.json({ ok: true });
 });
 
@@ -1858,9 +1871,9 @@ app.get("/api/health", (req, res) => {
 // one tiny short-story request, nothing else in the pipeline (no scene
 // list, no background job, no polling) — so a slow or failing response
 // here points straight at the API/billing setup, not at any app logic.
-// Open this URL directly in a browser while logged into the app (it needs
-// the same admin session cookie the app itself uses).
-app.get("/api/test-gemini", requireRole("admin"), async (req, res) => {
+// It makes a real AI call, so it is a POST (an admin action, protected like every other POST): a link, an image tag or
+// a browser pre-fetch can never run it. From a terminal: curl -X POST with the admin session cookie.
+app.post("/api/test-gemini", requireRole("admin"), async (req, res) => {
   const startedAt = Date.now();
   try {
     const response = await generateContentWithRetry({
@@ -2279,6 +2292,16 @@ const breakdownAutoBackfillLastError = new Map();
 // started, nothing to report yet), "retrying_after_failure" (the last
 // attempt errored — see breakdownAutoBackfillLastError — and a fresh one
 // just started), or "not_needed" (nothing missing).
+// READ-ONLY (Phase 2.6): what the project page shows. Opening a project only REPORTS that the details are missing
+// ("available"); it never starts the AI. Starting is the explicit POST /api/script-breakdown/:id/auto-backfill (maintenanceRoutes.js).
+function describeScriptBreakdownBackfill(sceneListRow, breakdownRow) {
+  if (breakdownAutoBackfillInFlight.has(breakdownRow.id)) return "in_progress";
+  const needsCastTier = breakdownNeedsCastTierBackfill(breakdownRow.content);
+  const needsEpisodeNumbers = breakdownNeedsEpisodeNumberBackfill(breakdownRow.content, sceneListRow.content);
+  if (!needsCastTier && !needsEpisodeNumbers) return "not_needed";
+  return breakdownAutoBackfillLastError.has(breakdownRow.id) ? "failed_last_time" : "available";
+}
+
 function triggerScriptBreakdownAutoBackfill(sceneListRow, breakdownRow) {
   if (breakdownAutoBackfillInFlight.has(breakdownRow.id)) return "in_progress";
 
@@ -2394,7 +2417,7 @@ app.get("/api/concepts/:id/full", requireLogin, async (req, res) => {
         sceneListId: sceneListRow.id,
         status: breakdownRow.status,
         feedback: breakdownRow.feedback,
-        autoBackfillStatus: triggerScriptBreakdownAutoBackfill(sceneListRow, breakdownRow),
+        autoBackfillStatus: describeScriptBreakdownBackfill(sceneListRow, breakdownRow),
         ...breakdownRow.content,
       };
     }
@@ -2511,7 +2534,7 @@ app.get("/api/concepts/:id/full", requireLogin, async (req, res) => {
       sceneListId: sceneListRow.id,
       status: breakdownRow.status,
       feedback: breakdownRow.feedback,
-      autoBackfillStatus: triggerScriptBreakdownAutoBackfill(sceneListRow, breakdownRow),
+      autoBackfillStatus: describeScriptBreakdownBackfill(sceneListRow, breakdownRow),
       ...breakdownRow.content,
     };
   }
@@ -4617,6 +4640,8 @@ const AI_MOVIE_BRIEF_BACKFILL_RETRY_COOLDOWN_MS = 10 * 60 * 1000;
 const aiMovieBriefBackfillInFlight = new Set();
 const aiMovieBriefBackfillLastFailedAt = new Map();
 
+// when the owner last pressed "fill missing details" for a project (in memory: it only drives the progress line on the page)
+const aiMovieFillStartedAt = new Map();
 async function backfillAiMovieCharacterDialogueBriefsIfMissing(projectId, pastedText, backfill) {
   if (!Array.isArray(backfill?.plot) || !Array.isArray(backfill?.characterArc) || backfill.characterDialogueBriefs) return;
   if (aiMovieBriefBackfillInFlight.has(projectId)) return;
@@ -7708,27 +7733,15 @@ app.get("/api/ai-movie/projects/:id", requireRole("admin"), async (req, res) => 
   // Worked out from the STORED project, before the display-only tidying below rewrites scene text (the content identity must match what was saved).
   const approvals = describeStageApprovals(row);
 
-  // Self-heal any beat abandoned mid-generation by a server restart before
-  // the response reflects it, so simply opening the project is enough to
-  // get a permanently-stuck beat moving again -- no separate "unstick"
-  // button needed.
-  if (Array.isArray(row.backfill?.screenplayBeats)) {
-    const { beats, revived } = await reviveStuckAiMovieScreenplayBeats(row.id, row.backfill.screenplayBeats);
-    if (revived) {
-      row.backfill = { ...row.backfill, screenplayBeats: beats };
-      fillAiMovieScreenplayBuffer(row.id);
-    }
-  }
-
-  // Same idea: a project whose Beat Sheet was already approved before the
-  // character dialogue brief existed never got one and never will through
-  // the normal trigger -- backfill it quietly in the background, no redo
-  // of anything already done.
-  // (a screenplay-only project has no story layers to fill in: nothing is rebuilt behind the final screenplay)
-  if (!row.screenplay_only) {
-    backfillAiMovieCharacterDialogueBriefsIfMissing(row.id, row.pasted_text, row.backfill);
-    fillAiMovieSceneCardsIfMissing(row.id, row.backfill);
-  }
+  // Opening a project is READ-ONLY (Phase 2.6). It used to quietly restart abandoned beats, write scene cards and
+  // character briefs with the AI, and refill the screenplay buffer -- paid work started by merely viewing the page.
+  // Now it only REPORTS what is missing (see `maintenance` below); the owner acts through explicit POST buttons:
+  //   POST .../repair-stuck-beats  (free, no AI)   and   POST .../fill-missing-details  (uses AI).
+  const maintenance = {
+    ...describeMaintenance(row, { stuckMs: AI_MOVIE_STUCK_GENERATING_THRESHOLD_MS }),
+    // is the explicit "fill missing details" work running right now, and since when (so the page can show progress, even after a reload)
+    workingSince: aiMovieBriefBackfillInFlight.has(row.id) || aiMovieSceneCardsInFlight.has(row.id) ? aiMovieFillStartedAt.get(row.id) ?? null : null,
+  };
 
   // Every scene's heading is normalized (English slugline in both
   // languages, never repeated inside the action) and its duration is
@@ -7769,6 +7782,7 @@ app.get("/api/ai-movie/projects/:id", requireRole("admin"), async (req, res) => 
     // stageApprovals says honestly which stages are RECORDED approvals and which are only inferred, pending, rejected or stale.
     stageStatus: approvals.stageStatus,
     stageApprovals: approvals.stageApprovals,
+    maintenance,
   });
 });
 
@@ -15911,7 +15925,7 @@ const askPacketModel = (contents, schema) => generateJsonContent({ model: GEMINI
 async function characterPacketFor(sceneListId, characterLabel, lang) {
   const source = await characterPacketSource(sceneListId);
   if (!source) return null;
-  const packet = await buildCharacterPacket({ scenes: source.scenes, label: characterLabel, lang, sheetContent: source.sheetContent, askModel: askPacketModel, store: packetStore, meta: { sceneListId: Number(sceneListId) } });
+  const packet = await buildCharacterPacket({ scenes: source.scenes, label: characterLabel, lang, sheetContent: source.sheetContent, askModel: null, store: packetStore, meta: { sceneListId: Number(sceneListId) } }); // never the AI: downloads are GETs
   return packet.scenes.length > 0 ? packet : null;
 }
 
@@ -16009,9 +16023,10 @@ async function renderCharacterPacketExcel(res, packet) {
   res.end();
 }
 
-app.get("/api/scene-lists/:sceneListId/character-script", requireLogin, async (req, res) => {
+// Explicit AI action (older whole-script way): a POST, never a GET.
+app.post("/api/scene-lists/:sceneListId/character-script", requireLogin, async (req, res) => {
   const { sceneListId } = req.params;
-  const characterLabel = req.query.character;
+  const characterLabel = req.body?.character ?? req.query.character;
 
   if (!characterLabel?.trim()) {
     res.status(400).json({ error: "A character name is required." });
@@ -16120,9 +16135,8 @@ app.get("/api/scene-lists/:sceneListId/character-script/export", requireLogin, a
 
     const packet = await characterPacketFor(sceneListId, characterLabel.trim(), lang);
     if (packet) { renderCharacterPacketPdf(res, packet); return; }
-    const sourceText = await buildBreakdownSourceText(sceneListResult.rows[0].content, sceneListId);
-    const scenes = await generateCharacterScript(sourceText, characterLabel.trim());
-    renderCharacterScriptPdf(res, characterLabel.trim(), lang, scenes);
+    res.status(409).json({ error: "This artist script has not been prepared yet. Press 'Prepare artist scripts' first, then download it again." });
+    return;
   } catch (error) {
     console.error("Character script PDF export failed:", error.message);
     if (!res.headersSent) {
@@ -16203,9 +16217,8 @@ app.get("/api/scene-lists/:sceneListId/character-script/export-excel", requireLo
 
     const packet = await characterPacketFor(sceneListId, characterLabel.trim(), lang);
     if (packet) { await renderCharacterPacketExcel(res, packet); return; }
-    const sourceText = await buildBreakdownSourceText(sceneListResult.rows[0].content, sceneListId);
-    const scenes = await generateCharacterScript(sourceText, characterLabel.trim());
-    await renderCharacterScriptExcel(res, characterLabel.trim(), lang, scenes);
+    res.status(409).json({ error: "This artist script has not been prepared yet. Press 'Prepare artist scripts' first, then download it again." });
+    return;
   } catch (error) {
     console.error("Character script Excel export failed:", error.message);
     if (!res.headersSent) {
@@ -16280,9 +16293,8 @@ app.get("/api/public/character-script", async (req, res) => {
 
     const packet = await characterPacketFor(sceneListId, character.trim(), lang);
     if (packet) { renderCharacterPacketPdf(res, packet); return; }
-    const sourceText = await buildBreakdownSourceText(sceneListResult.rows[0].content, sceneListId);
-    const scenes = await generateCharacterScript(sourceText, character.trim());
-    renderCharacterScriptPdf(res, character.trim(), lang, scenes);
+    res.status(409).send("This artist script has not been prepared yet. Please ask for a new link once it is ready.");
+    return;
   } catch (error) {
     console.error("Public character script PDF failed:", error.message);
     if (!res.headersSent) {
@@ -19011,6 +19023,7 @@ const productionMedia = setupProductionMedia({
   app, db, requireRole, backendDir: import.meta.dirname, frontendUrl: FRONTEND_URL, redirectUri: GOOGLE_REDIRECT_URI,
 });
 
+const googleContactsState = createOAuthState();
 app.get("/api/auth/google", (req, res) => {
   if (!process.env.GOOGLE_CLIENT_ID) {
     res.status(500).send("GOOGLE_CLIENT_ID is not set in the backend .env file yet.");
@@ -19026,6 +19039,12 @@ app.get("/api/auth/google", (req, res) => {
     // behavior only returns one on the very first consent), so this can be
     // reconnected later without losing the ability to refresh silently.
     prompt: "consent",
+    // one-time value, also set as a cookie in THIS browser: the return address below only accepts a sign-in this browser started
+    state: (() => {
+      const value = googleContactsState.issue();
+      res.cookie(OAUTH_STATE_COOKIE, value, oauthStateCookieOptions(SECURITY.cookie.secure));
+      return value;
+    })(),
   });
   res.redirect(`https://accounts.google.com/o/oauth2/v2/auth?${params.toString()}`);
 });
@@ -19039,6 +19058,14 @@ app.get("/api/auth/google/callback", async (req, res) => {
   const { code, error } = req.query;
 
   if (error || !code) {
+    res.redirect(`${FRONTEND_URL}/?googleContactsError=1`);
+    return;
+  }
+  // This GET saves new Google tokens, so it only accepts a sign-in that THIS browser started (state value + matching cookie, one time).
+  const stateOk = googleContactsState.consume(req.cookies?.[OAUTH_STATE_COOKIE], String(req.query.state ?? ""));
+  res.clearCookie(OAUTH_STATE_COOKIE, { path: "/api/auth/google" });
+  if (!stateOk) {
+    console.warn("Refused a Google Contacts sign-in return without a valid state.");
     res.redirect(`${FRONTEND_URL}/?googleContactsError=1`);
     return;
   }
@@ -21014,6 +21041,11 @@ function renderFullScreenplayPdf(res, deck, sceneList, scenesByEpisode, { onlyEp
 // since a 60-episode script can be 150+ scenes.
 const SCREENPLAY_TRANSLATION_CONCURRENCY = 6;
 
+// True when some scene is stored in a different language than the one asked for (so a download in that language needs the AI).
+function screenplayNeedsTranslation(scenesByEpisode, targetLang) {
+  return [...scenesByEpisode.values()].flat().some((row) => (row.content.dialogueLanguage ?? "or") !== targetLang);
+}
+
 async function translateScreenplayScenesByEpisode(scenesByEpisode, targetLang) {
   // Odia is the default for a NEW run, but an older run (like the very
   // first ones, generated before Odia became the default) can genuinely
@@ -21036,7 +21068,7 @@ async function translateScreenplayScenesByEpisode(scenesByEpisode, targetLang) {
   });
 }
 
-async function fetchAutoPipelineScreenplayData(runId, targetLang) {
+async function fetchAutoPipelineScreenplayData(runId) {
   const runResult = await db.query("SELECT scene_list_id, status FROM auto_pipeline_runs WHERE id = $1", [runId]);
   if (runResult.rows.length === 0) {
     return { error: "Run not found", status: 404 };
@@ -21045,12 +21077,14 @@ async function fetchAutoPipelineScreenplayData(runId, targetLang) {
   if (status !== "completed" || !sceneListId) {
     return { error: "This run hasn't finished yet.", status: 400 };
   }
-  return fetchSceneListScreenplayData(sceneListId, targetLang);
+  return fetchSceneListScreenplayData(sceneListId);
 }
 
 // The scene list, its pitch deck and the latest written version of every
 // scene, grouped by episode (null for a film).
-async function fetchSceneListScreenplayData(sceneListId, targetLang) {
+// READ-ONLY (Phase 2.6): it never translates. Translating uses the AI, so it is a separate, explicit step (translateScreenplayScenesByEpisode)
+// that only the POST download routes take.
+async function fetchSceneListScreenplayData(sceneListId) {
   const sceneListResult = await db.query(
     `SELECT sl.content AS scene_list_content, pd.content AS pitch_deck_content, pd.concept_id
      FROM scene_lists sl
@@ -21079,10 +21113,6 @@ async function fetchSceneListScreenplayData(sceneListId, targetLang) {
     scenesByEpisode.get(key).push(row);
   });
 
-  if (targetLang) {
-    await translateScreenplayScenesByEpisode(scenesByEpisode, targetLang);
-  }
-
   return { deck, sceneList, scenesByEpisode, conceptId };
 }
 
@@ -21099,7 +21129,7 @@ app.post("/api/scene-lists/:id/send-to-ai-production", requireRole("admin"), asy
     return;
   }
   try {
-    const data = await fetchSceneListScreenplayData(req.params.id, null);
+    const data = await fetchSceneListScreenplayData(req.params.id);
     if (data.error) {
       res.status(data.status).json({ error: data.error });
       return;
@@ -21127,7 +21157,7 @@ app.get("/api/scene-lists/:id/screenplay-pdf", requireLogin, async (req, res) =>
     res.status(400).json({ error: "Invalid scene list id." });
     return;
   }
-  const data = await fetchSceneListScreenplayData(req.params.id, null);
+  const data = await fetchSceneListScreenplayData(req.params.id);
   if (data.error) {
     res.status(data.status).json({ error: data.error });
     return;
@@ -21173,7 +21203,7 @@ app.get("/api/scene-lists/:id/director-screenplay", requireRole("admin"), async 
     res.status(400).json({ error: "Invalid scene list id." });
     return;
   }
-  const data = await fetchSceneListScreenplayData(req.params.id, null);
+  const data = await fetchSceneListScreenplayData(req.params.id);
   if (data.error) {
     res.status(data.status).json({ error: data.error });
     return;
@@ -21657,25 +21687,55 @@ app.get("/api/auto-pipeline/:id/synopses-pdf", requireLogin, async (req, res) =>
   }
 });
 
-app.get("/api/auto-pipeline/:id/screenplay-pdf", requireLogin, async (req, res) => {
-  const targetLang = ["en", "hi"].includes(req.query.lang) ? req.query.lang : "or";
-  const data = await fetchAutoPipelineScreenplayData(req.params.id, targetLang);
-  if (data.error) {
-    res.status(data.status).json({ error: data.error });
-    return;
-  }
-
+// Full-screenplay PDF / Word for a finished run, in a chosen language.
+//  * GET never uses the AI: it serves the screenplay in the language it was written in, and when another language is asked for it answers
+//    409 "translation_required" instead of translating (a link or a browser pre-fetch must never start paid translation).
+//  * POST (the page's download button) does the translation, then sends the same file. Needs login like the GET, plus the cross-site guard.
+async function sendFullScreenplay(res, kind, data) {
   try {
-    renderFullScreenplayPdf(res, data.deck, data.sceneList, data.scenesByEpisode);
+    if (kind === "pdf") {
+      renderFullScreenplayPdf(res, data.deck, data.sceneList, data.scenesByEpisode);
+      return;
+    }
+    const paragraphs = buildFullScreenplayDocxParagraphs(data.deck, data.sceneList, data.scenesByEpisode);
+    const document = new Document({ sections: [{ children: paragraphs }] });
+    const buffer = await Packer.toBuffer(document);
+    res.setHeader("Content-Type", "application/vnd.openxmlformats-officedocument.wordprocessingml.document");
+    res.setHeader(
+      "Content-Disposition",
+      `attachment; filename="${(data.deck.title?.en ?? "screenplay").replace(/[^a-z0-9]+/gi, "-")}-full-screenplay-${formatExportTimestamp()}.docx"`
+    );
+    res.send(buffer);
   } catch (error) {
-    console.error("Full screenplay PDF export failed:", error.message);
+    console.error(`Full screenplay ${kind === "pdf" ? "PDF" : "Word"} export failed:`, error.message);
     if (!res.headersSent) {
       res.status(500).json({ error: error.message });
     } else {
       res.end();
     }
   }
-});
+}
+const screenplayLanguageOf = (req) => { const lang = req.body?.lang ?? req.query.lang; return ["en", "hi"].includes(lang) ? lang : "or"; };
+// GET: no AI anywhere on this path (the tests read it that way).
+const fullScreenplayDownload = (kind) => async (req, res) => {
+  const data = await fetchAutoPipelineScreenplayData(req.params.id);
+  if (data.error) { res.status(data.status).json({ error: data.error }); return; }
+  if (screenplayNeedsTranslation(data.scenesByEpisode, screenplayLanguageOf(req))) {
+    res.status(409).json({ error: "This screenplay was written in another language. Use the download button to translate it first.", code: "translation_required" });
+    return;
+  }
+  await sendFullScreenplay(res, kind, data);
+};
+// POST: the explicit button. Translates (AI) when the chosen language differs, then sends the same file.
+const fullScreenplayTranslatedDownload = (kind) => async (req, res) => {
+  const data = await fetchAutoPipelineScreenplayData(req.params.id);
+  if (data.error) { res.status(data.status).json({ error: data.error }); return; }
+  const targetLang = screenplayLanguageOf(req);
+  if (screenplayNeedsTranslation(data.scenesByEpisode, targetLang)) await translateScreenplayScenesByEpisode(data.scenesByEpisode, targetLang);
+  await sendFullScreenplay(res, kind, data);
+};
+app.get("/api/auto-pipeline/:id/screenplay-pdf", requireLogin, fullScreenplayDownload("pdf"));
+app.post("/api/auto-pipeline/:id/screenplay-pdf", requireLogin, fullScreenplayTranslatedDownload("pdf"));
 
 // Same content and scene-by-scene structure as the PDF export, laid out as
 // a Word document instead — plain paragraphs styled to read like a
@@ -21802,46 +21862,12 @@ function buildFullScreenplayDocxParagraphs(deck, sceneList, scenesByEpisode, { o
   return paragraphs;
 }
 
-app.get("/api/auto-pipeline/:id/screenplay-docx", requireLogin, async (req, res) => {
-  const targetLang = ["en", "hi"].includes(req.query.lang) ? req.query.lang : "or";
-  const data = await fetchAutoPipelineScreenplayData(req.params.id, targetLang);
-  if (data.error) {
-    res.status(data.status).json({ error: data.error });
-    return;
-  }
+app.get("/api/auto-pipeline/:id/screenplay-docx", requireLogin, fullScreenplayDownload("docx"));
+app.post("/api/auto-pipeline/:id/screenplay-docx", requireLogin, fullScreenplayTranslatedDownload("docx"));
 
-  try {
-    const paragraphs = buildFullScreenplayDocxParagraphs(data.deck, data.sceneList, data.scenesByEpisode);
-    const document = new Document({ sections: [{ children: paragraphs }] });
-    const buffer = await Packer.toBuffer(document);
-
-    res.setHeader("Content-Type", "application/vnd.openxmlformats-officedocument.wordprocessingml.document");
-    res.setHeader(
-      "Content-Disposition",
-      `attachment; filename="${(data.deck.title?.en ?? "screenplay").replace(/[^a-z0-9]+/gi, "-")}-full-screenplay-${formatExportTimestamp()}.docx"`
-    );
-    res.send(buffer);
-  } catch (error) {
-    console.error("Full screenplay Word export failed:", error.message);
-    if (!res.headersSent) {
-      res.status(500).json({ error: error.message });
-    } else {
-      res.end();
-    }
-  }
-});
-
-// Catches every error thrown or rejected inside a route handler (including
-// async ones, via express-async-errors above). Without this, an unhandled
-// rejection anywhere — a bad DB query, a storage upload failure, a Gemini
-// API error — would crash the entire Node process and take the whole app
-// down for every user until it's manually restarted, rather than just
-// failing the one request that hit it.
-app.use((err, req, res, next) => {
-  console.error(`Error on ${req.method} ${req.path}:`, err);
-  if (res.headersSent) return next(err);
-  res.status(500).json({ error: err.message || "Something went wrong on the server." });
-});
+// (The handler that catches every error thrown or rejected inside a route -- including async ones, via express-async-errors --
+// is installed once, AFTER every route has been registered: see createErrorHandler near the end of this file. It answers with a
+// sanitised message instead of the raw error text, and keeps one failing request from taking the whole process down.)
 
 // Last-resort safety net for errors outside the request/response cycle
 // (e.g. a fire-and-forget promise). Logs instead of crashing the process.
@@ -22247,6 +22273,20 @@ registerApprovalFormatRoutes(app, db, {
   }),
 });
 registerScreenplayImportRoutes(app, db, { requireRole, upload: screenplayUpload, extractText: extractTextFromUploadedScreenplay, lockSceneListForSceneEdit, withSceneArray, withRecountedMinutes });
+
+// The explicit buttons for what used to start by itself when a project page was opened (maintenanceRoutes.js).
+registerMaintenanceRoutes(app, db, {
+  requireRole, requireLogin, userOwnsSceneList, stuckMs: AI_MOVIE_STUCK_GENERATING_THRESHOLD_MS,
+  reviveStuckBeats: reviveStuckAiMovieScreenplayBeats,
+  startDialogueBriefs: backfillAiMovieCharacterDialogueBriefsIfMissing,
+  startSceneCards: fillAiMovieSceneCardsIfMissing,
+  startScreenplayWriting: fillAiMovieScreenplayBuffer,
+  startBreakdownBackfill: triggerScriptBreakdownAutoBackfill,
+  markFillStarted: (id) => aiMovieFillStartedAt.set(id, new Date().toISOString()),
+});
+
+// Final error handler: after every route above, before the schema set-up below.
+app.use(createErrorHandler());
 
 // Schema self-heal runs before the server starts accepting traffic — worst
 // case (the database is briefly unreachable) it logs and the server still

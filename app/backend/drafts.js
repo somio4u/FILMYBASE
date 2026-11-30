@@ -220,10 +220,25 @@ export async function cleanupDuplicateRevisions(db, module, projectRef, { dryRun
   return out;
 }
 
+// The "tidy up and read" form (kept for callers that really mean to tidy): records Draft 1 if the project has none and removes duplicate
+// in-progress copies. It WRITES (and can delete), so the GET /api/drafts route must NOT use it: that route uses readDashboard below.
 export async function getDashboard(db, module, projectRef, { actorUserId = null } = {}) {
-  const me = await ensureDraftFor(db, module, projectRef, { actorUserId });
-  const group = (await db.query("SELECT * FROM project_draft_groups WHERE id = $1", [me.group_id])).rows[0];
+  await ensureDraftFor(db, module, projectRef, { actorUserId });
   try { await cleanupDuplicateRevisions(db, module, projectRef, { keep: "newest" }); } catch { /* cleanup is a convenience; never block the list */ }
+  return readDashboard(db, module, projectRef);
+}
+
+// READ-ONLY (Phase 2.6): what GET /api/drafts answers. It never records a draft, never cancels or deletes anything. A project that has no
+// Draft 1 record yet comes back with `needsSetup: true`; the page then asks for the explicit, free POST /api/drafts/ensure. Duplicate copies are
+// shown with the existing "Clean up duplicates" button (POST /api/drafts/cleanup-duplicates) instead of being deleted by a page view.
+export async function readDashboard(db, module, projectRef) {
+  if (!MODULES.includes(module)) throw httpError("Unknown module.", 400);
+  const me = (await db.query("SELECT * FROM project_drafts WHERE module = $1 AND project_ref = $2", [module, projectRef])).rows[0];
+  if (!me) {
+    if (!(await projectExists(db, module, projectRef))) throw httpError("Project not found.", 404, "not_found");
+    return { groupId: null, module, activeDraftId: null, drafts: [], revisions: [], requestedProjectRef: projectRef, needsSetup: true };
+  }
+  const group = (await db.query("SELECT * FROM project_draft_groups WHERE id = $1", [me.group_id])).rows[0];
   const allRows = await groupDrafts(db, me.group_id);
   const making = (await db.query("SELECT id, status, instruction, draft_id, created_at, proposal, decisions FROM draft_revision_requests WHERE group_id = $1 AND intent = 'NEW_DRAFT' AND status = ANY($2) AND COALESCE(context->>'online', 'false') <> 'true' ORDER BY id DESC", [me.group_id, MAKING_STATUSES])).rows;
   const offline = new Set(making.filter((q) => q.draft_id).map((q) => q.draft_id));
@@ -571,7 +586,14 @@ export function registerDraftRoutes(app, db, requireRole) {
   app.get("/api/drafts", admin, wrap(async (req, res) => {
     const module = String(req.query.module ?? ""), ref = id(req.query.projectRef);
     if (!MODULES.includes(module) || !ref) throw httpError("module (film | ai_movie) and projectRef are required.", 400);
-    res.json(await getDashboard(db, module, ref, { actorUserId: req.user?.id }));
+    res.json(await readDashboard(db, module, ref));
+  }));
+  // Free, no AI: records Draft 1 for a project that has none (reading the dashboard no longer does it by itself). Safe to repeat.
+  app.post("/api/drafts/ensure", admin, wrap(async (req, res) => {
+    const module = String(req.body?.module ?? ""), ref = id(req.body?.projectRef);
+    if (!MODULES.includes(module) || !ref) throw httpError("module (film | ai_movie) and projectRef are required.", 400);
+    const draft = await ensureDraftFor(db, module, ref, { actorUserId: req.user?.id });
+    res.json({ ok: true, draftId: draft.id });
   }));
   app.get("/api/drafts/compare", admin, wrap(async (req, res) => {
     const a = id(req.query.a), b = id(req.query.b);

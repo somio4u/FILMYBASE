@@ -17,14 +17,21 @@
 // Nothing is trusted by pattern or wildcard. This guard runs before the body is read, before the login lookup and before any route.
 
 const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
-const DEV_ORIGINS = ["http://localhost:5173", "http://127.0.0.1:5173", "http://localhost:4173", "http://127.0.0.1:4173"];
+export const NATIVE_APP_SCHEMES = ["capacitor:", "ionic:"];
+export const DEV_ORIGINS = ["http://localhost:5173", "http://127.0.0.1:5173", "http://localhost:4173", "http://127.0.0.1:4173"];
 
 function normaliseOrigin(value) {
   const bad = () => Object.assign(new Error(`Not a valid trusted origin: ${JSON.stringify(String(value).slice(0, 80))}. Use an exact origin such as https://app.example.com (no wildcards, paths or "null").`), { code: "bad_trusted_origin" });
   if (typeof value !== "string" || !value.trim() || value.includes("*")) throw bad();
   let url;
   try { url = new URL(value.trim()); } catch { throw bad(); }
-  if (!["http:", "https:"].includes(url.protocol) || url.pathname !== "/" || url.search || url.hash || url.username || url.password) throw bad();
+  if (url.search || url.hash || url.username || url.password) throw bad();
+  // The installed phone apps (Capacitor / Ionic) call from "capacitor://localhost" or "ionic://localhost". Only those exact origins.
+  if (NATIVE_APP_SCHEMES.includes(url.protocol)) {
+    if (url.hostname !== "localhost" || url.port || !["", "/"].includes(url.pathname)) throw bad();
+    return `${url.protocol}//localhost`;
+  }
+  if (!["http:", "https:"].includes(url.protocol) || url.pathname !== "/") throw bad();
   return url.origin; // lower-cased, default port removed
 }
 
@@ -33,11 +40,12 @@ export function parseTrustedOrigins(list) {
   return [...new Set(list.map(normaliseOrigin))];
 }
 
-// FRONTEND_URL (also what CORS allows) + TRUSTED_ORIGINS (comma separated, exact origins). Local development pages are added ONLY outside production.
+// FRONTEND_URL (also what CORS allows) + TRUSTED_ORIGINS (comma separated, exact origins). Local development pages are added ONLY when NODE_ENV is explicitly development or test.
 export function trustedOriginsFromEnv(env) {
   const configured = [env.FRONTEND_URL, ...String(env.TRUSTED_ORIGINS ?? "").split(",")].map((s) => (s ?? "").trim()).filter(Boolean);
-  const production = env.NODE_ENV === "production";
-  return parseTrustedOrigins([...configured, ...(production ? [] : DEV_ORIGINS)]);
+  // Development pages are added ONLY when NODE_ENV is explicitly "development" or "test". A missing or misspelled NODE_ENV never adds them.
+  const local = env.NODE_ENV === "development" || env.NODE_ENV === "test";
+  return parseTrustedOrigins([...configured, ...(local ? DEV_ORIGINS : [])]);
 }
 
 export function createCsrfGuard({ trustedOrigins, sessionCookieName, onReject = () => {} }) {

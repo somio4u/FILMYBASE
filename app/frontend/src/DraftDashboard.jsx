@@ -80,7 +80,12 @@ export default function DraftDashboard({ module, projectRef, backendUrl, onConti
   const [openLast, setOpenLast] = useState(() => { try { return localStorage.getItem(OPEN_LAST_KEY) === '1' } catch { return false } })
 
   const load = useCallback(async () => {
-    const r = await call(`${api}?module=${module}&projectRef=${projectRef}`)
+    let r = await call(`${api}?module=${module}&projectRef=${projectRef}`)
+    // Opening the dashboard only READS. A project with no Draft 1 record yet is reported as needsSetup; recording it is this explicit free step.
+    if (r.ok && r.data?.needsSetup) {
+      const made = await call(`${api}/ensure`, 'POST', { module, projectRef })
+      if (made.ok) r = await call(`${api}?module=${module}&projectRef=${projectRef}`)
+    }
     if (r.ok) setDash(r.data)
     else setError(r.data.error ?? (r.status ? `The server did not answer the drafts request properly (status ${r.status}). The backend may still be updating — try again in a minute.` : 'Could not reach the server.'))
   }, [api, module, projectRef])

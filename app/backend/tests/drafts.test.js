@@ -190,6 +190,8 @@ test("comparison marks preserved, modified, added and removed sections", async (
 });
 
 test("a double-click on 'Create Draft' makes ONE draft (the screen's route); two deliberate calls with different names still make two", async () => {
+  // Phase 2.6: reading the dashboard no longer records Draft 1 by itself; the page does it with the explicit POST first (setup only, no assertion changed).
+  await http("POST", "/api/drafts/ensure", { module: "ai_movie", projectRef: ai });
   const d1 = (await http("GET", `/api/drafts?module=ai_movie&projectRef=${ai}`)).json.drafts[0].id;
   const [a, b] = await Promise.all([http("POST", `/api/drafts/${d1}/branch`, {}), http("POST", `/api/drafts/${d1}/branch`, {})]);
   assert.equal(a.json.draft.id, b.json.draft.id, "the second click returned the first draft");
@@ -200,6 +202,7 @@ test("a double-click on 'Create Draft' makes ONE draft (the screen's route); two
 });
 
 test("routes: dashboard, branch, promote, patch, resume, compare — plain errors, nothing for the wrong module", async () => {
+  await http("POST", "/api/drafts/ensure", { module: "ai_movie", projectRef: ai }); // Phase 2.6: Draft 1 is recorded by the explicit POST, not by a read (setup only)
   const dash = await http("GET", `/api/drafts?module=ai_movie&projectRef=${ai}`);
   assert.equal(dash.status, 200);
   const d1 = dash.json.drafts[0].id;

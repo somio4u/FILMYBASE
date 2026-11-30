@@ -107,7 +107,12 @@ test("Shot Manifest on the real 'Idea of an Idea' screenplay: ordered, stable id
   assert.ok(manifest.shots.every((s) => s.image.prompt_id === null && s.video.prompt_id === null), "no prompts exist until the Blueprint is planned (Phase 2)");
   assert.ok(manifest.shots.every((s) => s.video.state === "blocked" && s.video.blocked_by[0] === "first frame"), "video waits for an approved first frame");
   assert.equal(manifest.shots.some((s) => s.character_ids.length > 0), true, "characters are linked by their stable codes");
-  assert.equal(manifest.screenplay_version, 1, "a project that existed before versions gets version 1 the first time it is read");
+  // Phase 2.6: reading the manifest (a GET) no longer records a version. It reports that one is waiting; the explicit POST records it.
+  assert.equal(manifest.screenplay_version, null, "a GET never creates version 1");
+  assert.equal(manifest.needs_version_registration, true);
+  assert.equal((await db.query("SELECT count(*)::int AS n FROM production_screenplay_versions WHERE project_id = $1", [projectId])).rows[0].n, 0);
+  assert.equal((await api("POST", `/api/production/${projectId}/screenplay-versions/register`)).json.version, 1);
+  assert.equal((await api("GET", `/api/production/${projectId}/manifest`)).json.screenplay_version, 1, "a project that existed before versions gets version 1 once it is recorded");
   assert.equal((await db.query("SELECT source FROM production_screenplay_versions WHERE project_id = $1", [projectId])).rows[0].source, "migrated");
   assert.deepEqual((await api("GET", `/api/production/${projectId}/manifest`)).json.totals, manifest.totals);
 });

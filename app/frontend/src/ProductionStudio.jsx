@@ -74,6 +74,56 @@ function ProjectHeader({ projectId, backendUrl }) {
   )
 }
 
+// PRODUCTION PREPARATION: is the approved screenplay actually read into Production? Opening this page only LOOKS (a read-only request);
+// nothing is prepared until the person presses a button. Free: no AI, no pictures, no video, no money.
+export function PreparationPanel({ projectId, backendUrl, onChange }) {
+  const [status, setStatus] = useState(null)
+  const [busy, setBusy] = useState(null) // 'prepare' | 'confirm' while a request is running
+  const [startedAt, setStartedAt] = useState(0)
+  const [now, setNow] = useState(Date.now())
+  const [message, setMessage] = useState('')
+  const load = useCallback(async () => { const data = await getJson(`${backendUrl}/api/production/${projectId}/preparation`); if (data) setStatus(data) }, [backendUrl, projectId])
+  useEffect(() => { load() }, [load])
+  useEffect(() => { if (!busy) return undefined; const timer = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(timer) }, [busy])
+
+  async function act(kind) {
+    setBusy(kind); setStartedAt(Date.now()); setNow(Date.now()); setMessage('')
+    let result = ''
+    try {
+      const response = await fetch(`${backendUrl}/api/production/${projectId}/${kind === 'confirm' ? 'confirm-approval' : 'prepare'}`, { method: 'POST' })
+      const data = await response.json().catch(() => ({}))
+      result = !response.ok ? (data.error || data.message || 'That did not work. Nothing was changed.') : (data.message || '')
+    } catch { result = 'Could not reach the server. Nothing was changed. Please try again.' }
+    await load() // the new state and its message appear together, so an old button never shows next to a new result
+    setMessage(result)
+    setBusy(null)
+    onChange?.()
+  }
+
+  if (!status) return null
+  const quiet = status.readiness === 'prepared' && !status.job?.stale
+  if (quiet && !message) return null
+  const failed = status.planning?.status === 'failed'
+  const seconds = busy ? Math.max(0, Math.round((now - startedAt) / 1000)) : 0
+  return (
+    <section className="dossier-card" style={{ margin: '12px 0' }} aria-label="Production preparation">
+      <strong>Production preparation</strong>
+      <p className="dossier-fine-print">Screenplay approval: <strong>{{ recorded: 'approved', inferred: 'assumed approved (older project, never recorded)', stale: 'changed since it was approved', pending: 'not approved yet', rejected: 'changes requested', error: 'error', not_started: 'not started' }[status.approval?.state] ?? status.approval?.state}</strong>
+        {status.approval?.approvedBy?.name ? ` · by ${status.approval.approvedBy.name}` : ''}{status.approval?.approvedAt ? ` · ${new Date(status.approval.approvedAt).toLocaleString()}` : ''}{status.approval?.inherited ? ' · copied from the original project' : ''}</p>
+      <p className={failed ? 'dossier-error' : 'dossier-message'}>{failed ? `Last attempt failed: ${status.planning.message || 'unknown reason'}` : status.blockedReason || status.message}</p>
+      {status.conflict && <p className="dossier-fine-print">Production holds {status.conflict.existing} scene(s); the screenplay has {status.conflict.expected}. Changed: {status.conflict.changed} · missing from Production: {status.conflict.missing} · only in Production: {status.conflict.extra}. Nothing was changed.</p>}
+      {busy && <p className="floating-agent-stage-line" role="status"><span className="floating-agent-spinner" aria-hidden="true" /><span>{busy === 'confirm' ? 'Recording your approval' : 'Reading the screenplay into Production'}… {seconds}s</span></p>}
+      <div className="pipe-toolbar">
+        {status.action === 'confirm_approval' && <button type="button" className="choose-button" onClick={() => act('confirm')} disabled={Boolean(busy)}>Confirm this screenplay is approved</button>}
+        {(status.action === 'prepare' || status.action === 'retry') && <button type="button" className="choose-button" onClick={() => act('prepare')} disabled={Boolean(busy)}>{status.action === 'retry' ? 'Try again: prepare production' : 'Prepare production'}</button>}
+      </div>
+      {status.action === 'prepare' || status.action === 'retry' ? <p className="dossier-fine-print">Free and safe to repeat: it reads the approved screenplay into Production. It makes no pictures, voices or video, and uses no money.</p> : null}
+      {message && <p className="dossier-message" role="status">{message}</p>}
+      {status.job?.stale && <p className="dossier-fine-print">Note: {status.job.message}</p>}
+    </section>
+  )
+}
+
 // STORYBOARD DESIGNER: the one place shots are made. Adu never cuts shots by himself; he does it only when this button is
 // pressed (Cinematic Director directions first, then every scene is cut), and then waits for the director's approval.
 function CreateShotDivision({ projectId, backendUrl }) {
@@ -139,12 +189,14 @@ function CreateShotDivision({ projectId, backendUrl }) {
 }
 
 export default function ProductionStudio({ workspace, projectId, backendUrl, onNavigate }) {
+  const [refresh, setRefresh] = useState(0)
   if (!projectId) return <p className="dossier-note">Open or create an AI Movie project first.</p>
   const info = PRODUCTION_WORKSPACES[workspace]
   return (
     <div className="dossier ps" key={`${workspace}-${projectId}`}>
       <header className="dossier-header"><div><h2>{info.title}</h2><p className="dossier-fine-print">{info.intro}</p></div></header>
-      <ProjectHeader projectId={projectId} backendUrl={backendUrl} />
+      <ProjectHeader key={`header-${refresh}`} projectId={projectId} backendUrl={backendUrl} />
+      <PreparationPanel projectId={projectId} backendUrl={backendUrl} onChange={() => setRefresh((n) => n + 1)} />
       {workspace === 'storyboardDesigner' && (
         <>
           <CreateShotDivision projectId={projectId} backendUrl={backendUrl} />

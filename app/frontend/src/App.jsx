@@ -10687,6 +10687,8 @@ function App() {
       }
       setShowAiMovieScreenplayBeatFeedbackForm(false)
       setAiMovieScreenplayBeatFeedbackText('')
+      // the approval worked; if Production could not be prepared right after it, say so (it can be retried from the Production page)
+      if (data.productionPlanning && !['prepared', 'already_prepared', 'repaired_partial'].includes(data.productionPlanning.status)) setAiMovieStageError(`Screenplay approved. ${data.productionPlanning.message || 'Production was not prepared.'}`)
       // Slide forward to the next beat -- still just a default position;
       // Prev/Next stay free to move anywhere from here.
       setAiMovieBeatTurnDirection('next')
@@ -14542,6 +14544,7 @@ function App() {
                         className={`stage-progress-item stage-${dotStatus}${aiMovieView === 'editor' && shownAiMovieStage() === stageKey ? ' is-shown' : ''}`}
                         onClick={() => handleAiMovieStageClick(stageKey)}
                         aria-current={aiMovieView === 'editor' && shownAiMovieStage() === stageKey ? 'page' : undefined}
+                        title={entry?.inferred ? 'Treated as approved because this is an older project; the approval was never formally recorded.' : undefined}
                       >
                         <span className="stage-progress-dot" />
                         {label}

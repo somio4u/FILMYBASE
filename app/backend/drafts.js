@@ -269,14 +269,18 @@ async function copyRow(client, table, id, overrides, skip = ["id"]) {
 }
 
 async function copyAiMovie(client, parentRef, { title, actorUserId }) {
-  const p = (await client.query("SELECT id, backfill FROM ai_movie_projects WHERE id = $1 FOR SHARE", [parentRef])).rows[0];
+  const p = (await client.query("SELECT id, backfill, stage_status FROM ai_movie_projects WHERE id = $1 FOR SHARE", [parentRef])).rows[0];
   if (!p) throw httpError("The draft's project no longer exists.", 404, "not_found");
   const backfill = p.backfill ? JSON.parse(JSON.stringify(p.backfill)) : p.backfill;
   if (backfill) {
     delete backfill.scriptCheck; // a running check belongs to the parent only
     for (const b of backfill.screenplayBeats ?? []) if (b && b.status === "generating") { b.status = b.scenes?.length ? "pending" : "not_started"; delete b.generatingSince; }
   }
-  const newId = await copyRow(client, "ai_movie_projects", parentRef, { title, backfill: JSON.stringify(backfill), created_by: actorUserId, story_bible_job: null, cinematic_job: null, created_at: new Date(), updated_at: new Date() });
+  // A copy starts with NO Auto Production job (the original's message -- e.g. "67 shots to check" -- describes production the copy does not have)
+  // and its copied approvals are marked as inherited: they are not new approval events and keep the original approver and time as history.
+  const inheritedAt = new Date().toISOString();
+  const stageStatus = Object.fromEntries(Object.entries(p.stage_status ?? {}).map(([k, v]) => [k, v?.status === "approved" ? { ...v, inherited: true, inheritedFrom: { projectId: parentRef }, inheritedAt } : v]));
+  const newId = await copyRow(client, "ai_movie_projects", parentRef, { title, backfill: JSON.stringify(backfill), stage_status: JSON.stringify(stageStatus), auto_production_job: null, created_by: actorUserId, story_bible_job: null, cinematic_job: null, created_at: new Date(), updated_at: new Date() });
   for (const table of ["ai_movie_reference_files", "ai_movie_screenplay_translations"]) {
     const exists = (await client.query("SELECT to_regclass($1) AS t", [table])).rows[0].t;
     if (!exists) continue;

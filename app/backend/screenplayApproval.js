@@ -1,0 +1,83 @@
+// The three screenplay-approval functions that used to live inside server.js, moved here so they can be tested.
+// Everything they need from server.js (the AI asset helpers, the backfill saver, the background fillers) is handed in,
+// so this file starts no server, calls no AI by itself, and NEVER starts Auto Production or paid work.
+//
+//   approveBeat   - approves one beat; approving the LAST beat by hand approves the whole stage
+//   approveWhole  - "Approve all"
+//   complete      - marks the stage approved (recording who, when and which content), refreshes the asset list, then registers the
+//                   approved screenplay in Production (free, no AI). The two outcomes -- "approved" and "production prepared" -- are
+//                   reported separately: the approval stays successful even if the preparation fails.
+import { approvalEntry, screenplayContentIdentity } from "./stageApprovals.js";
+import { registerProductionAfterApproval, sanitizeError } from "./productionPreparation.js";
+
+export function createScreenplayApproval({
+  db, saveBackfillField, fillBuffer, refreshAssetsInBackground, extractAssets, flattenForExtraction, getReferenceText,
+  syncProductionQuietly, planApproveAll, midRefreshEvery = 5, log = console, prepareDeps = {},
+}) {
+  // The whole screenplay is approved (the last beat was approved by hand, or "Approve all" was pressed).
+  async function complete(projectId, { actor = null } = {}) {
+    const now = (await db.query("SELECT backfill FROM ai_movie_projects WHERE id = $1", [projectId])).rows[0];
+    const entry = approvalEntry({ user: actor, contentIdentity: screenplayContentIdentity(now?.backfill), via: "approve" });
+    await db.query(
+      "UPDATE ai_movie_projects SET stage_status = stage_status || $1::jsonb, updated_at = now() WHERE id = $2",
+      [JSON.stringify({ screenplay: entry }), projectId]
+    );
+    // the silent asset-list refresh (best effort: the approval itself must still succeed if it fails)
+    let assetRefresh = "ok";
+    try {
+      const latest = (await db.query("SELECT pasted_text, backfill FROM ai_movie_projects WHERE id = $1", [projectId])).rows[0];
+      const referenceMaterialText = await getReferenceText(projectId);
+      const assets = await extractAssets(flattenForExtraction(latest.pasted_text, latest.backfill, { includeCinematic: true }), referenceMaterialText);
+      await db.query("UPDATE ai_movie_projects SET assets = $1, updated_at = now() WHERE id = $2", [JSON.stringify(assets), projectId]);
+      syncProductionQuietly(db, projectId);
+    } catch (error) {
+      assetRefresh = "failed";
+      log.error("Silent asset refresh failed after full screenplay approval (approval itself still succeeded):", sanitizeError(error));
+    }
+    // Register the approved screenplay in Production: free, no AI, no Auto Production. Never throws.
+    const productionPlanning = await registerProductionAfterApproval(db, projectId, { actorUserId: actor?.id ?? null, deps: prepareDeps });
+    return { productionPlanning, assetRefresh };
+  }
+
+  // Approves one beat. `auto: true` is "Write the whole screenplay" approving a beat for the person (marked `autoApproved`); neither the stage
+  // approval nor the production registration happens then -- those wait for the person's own "Approve all". Throws errors that carry a `status`.
+  async function approveBeat(projectId, beatIndex, { auto = false, actor = null } = {}) {
+    const fail = (status, message) => Object.assign(new Error(message), { status });
+    if (!projectId) throw fail(400, "No project to approve into.");
+    const project = (await db.query("SELECT backfill FROM ai_movie_projects WHERE id = $1", [projectId])).rows[0];
+    if (!project) throw fail(404, "Project not found.");
+
+    const screenplayBeats = project.backfill?.screenplayBeats ?? [];
+    if (!Number.isInteger(beatIndex) || beatIndex < 0 || beatIndex >= screenplayBeats.length) throw fail(400, "Not a valid beat.");
+
+    const { autoApproved: _wasAuto, ...rest } = screenplayBeats[beatIndex]; // approving by hand clears the "approved automatically" mark
+    screenplayBeats[beatIndex] = { ...rest, status: "approved", ...(auto ? { autoApproved: true } : {}) };
+    await saveBackfillField(projectId, "screenplayBeats", screenplayBeats);
+
+    const allApproved = screenplayBeats.every((b) => b.status === "approved");
+    if (auto) return { beatIndex, allApproved };
+    if (allApproved) {
+      return { beatIndex, allApproved, ...(await complete(projectId, { actor })) };
+    }
+    fillBuffer(projectId);
+    const approvedCount = screenplayBeats.filter((b) => b.status === "approved").length;
+    if (approvedCount % midRefreshEvery === 0) refreshAssetsInBackground(projectId);
+    return { beatIndex, allApproved };
+  }
+
+  // "Approve all": every written beat becomes approved by the person and the whole stage is approved. Refused while any beat is not written yet.
+  async function approveWhole(projectId, { actor = null } = {}) {
+    const fail = (status, message) => Object.assign(new Error(message), { status });
+    if (!projectId) throw fail(400, "No project to approve into.");
+    const project = (await db.query("SELECT backfill FROM ai_movie_projects WHERE id = $1", [projectId])).rows[0];
+    if (!project) throw fail(404, "Project not found.");
+    const plan = planApproveAll(project.backfill?.screenplayBeats);
+    if (plan.empty) throw fail(400, "There is no screenplay to approve yet.");
+    const { unwritten } = plan;
+    if (unwritten.length > 0) throw fail(400, `Beat${unwritten.length === 1 ? "" : "s"} ${unwritten.slice(0, 8).join(", ")} ${unwritten.length === 1 ? "is" : "are"} not written yet, so the whole screenplay cannot be approved. Write ${unwritten.length === 1 ? "it" : "them"} first.`);
+    await saveBackfillField(projectId, "screenplayBeats", plan.beats);
+    return { approved: plan.changed, allApproved: true, ...(await complete(projectId, { actor })) };
+  }
+
+  return { complete, approveBeat, approveWhole };
+}

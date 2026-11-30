@@ -1,0 +1,43 @@
+// Smoke check for the Production preparation panel (Phase 2). See smoke/README.md for what this does and does not prove.
+// Usage (from app/frontend):  node smoke/run.cjs      Needs: the frontend's own devDependencies (vite) and Playwright (see README).
+const { chromium } = require('playwright')
+const http = require('http'), fs = require('fs'), os = require('os'), path = require('path')
+const { spawnSync } = require('child_process')
+const frontend = path.join(__dirname, '..')
+const build = spawnSync('npx', ['vite', 'build', '--config', path.join(__dirname, 'vite.config.js')], { cwd: frontend, encoding: 'utf8' })
+if (build.status !== 0) { console.error(build.stdout, build.stderr); process.exit(2) }
+const dist = path.join(__dirname, 'dist')
+const shots = process.env.SMOKE_OUT || fs.mkdtempSync(path.join(os.tmpdir(), 'filmybase-smoke-')) // screenshots go outside the repository
+const server = http.createServer((req, res) => { const f = path.join(dist, req.url === '/' ? 'index.html' : req.url.split('?')[0]); fs.readFile(f, (e, d) => { if (e) { res.writeHead(404); res.end(); return } res.writeHead(200, { 'Content-Type': f.endsWith('.js') ? 'text/javascript' : f.endsWith('.css') ? 'text/css' : 'text/html' }); res.end(d) }) })
+server.listen(0, async () => {
+  const url = `http://127.0.0.1:${server.address().port}/`
+  const browser = await chromium.launch(); const page = await browser.newPage({ viewport: { width: 900, height: 700 } })
+  const errors = []; page.on('pageerror', (e) => errors.push(e.message)); page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()) })
+  const results = []; const ok = (name, cond) => { results.push(`${cond ? 'PASS' : 'FAIL'}  ${name}`) }
+  await page.goto(url); await page.waitForSelector('text=Production preparation')
+  let text = await page.innerText('section')
+  ok('legacy: shows "assumed approved (older project, never recorded)"', /assumed approved \(older project, never recorded\)/.test(text))
+  ok('legacy: offers Confirm, NOT Prepare', await page.locator('button', { hasText: 'Confirm this screenplay is approved' }).count() === 1 && await page.locator('button', { hasText: 'Prepare production' }).count() === 0)
+  ok('legacy: stale job note shown instead of an old "shots ready" claim', /An earlier Auto Production run is recorded/.test(text) && !/67 shots/.test(text))
+  await page.screenshot({ path: path.join(shots, 'shot1-legacy.png') })
+  await page.click('button:has-text("Confirm this screenplay is approved")')
+  await page.waitForSelector('text=Recording your approval'); ok('confirm: visible progress with elapsed seconds', /Recording your approval… \d+s/.test(await page.innerText('section')))
+  await page.waitForSelector('button:has-text("Prepare production")'); text = await page.innerText('section')
+  ok('after confirm: records the approver name', /by Test Director/.test(text))
+  await page.screenshot({ path: path.join(shots, 'shot2-approved.png') })
+  await page.click('button:has-text("Prepare production")'); await page.waitForSelector('text=Reading the screenplay into Production')
+  ok('prepare: visible progress', true)
+  await page.waitForSelector('button:has-text("Try again")'); text = await page.innerText('section')
+  ok('failure: red message with sanitised text and a Try again button', /Last attempt failed: db down at \[link removed\]/.test(text) && !/postgres:/.test(text))
+  await page.screenshot({ path: path.join(shots, 'shot3-failed.png') })
+  await page.click('button:has-text("Try again")'); await page.waitForSelector('text=Production was prepared: 3 scenes read')
+  text = await page.innerText('section')
+  ok('retry succeeds: confirmation shown, no Prepare/Confirm/Try again button left', await page.locator('button').count() === 0 && /Production is prepared: 3 scenes/.test(text))
+  await page.screenshot({ path: path.join(shots, 'shot4-prepared.png') })
+  const log = await page.evaluate(() => window.__log)
+  ok('GET /preparation is the only request made on load (no write on open)', log.slice(0, 1).join() === 'GET /api/production/1/preparation')
+  ok('writes only after button presses: confirm-approval, prepare, prepare', log.filter((l) => l.startsWith('POST')).join('|') === 'POST /api/production/1/confirm-approval|POST /api/production/1/prepare|POST /api/production/1/prepare')
+  ok('no uncaught page errors', errors.length === 0)
+  console.log(results.join('\n')); console.log(`screenshots: ${shots}`); if (errors.length) console.log('page errors:', errors)
+  await browser.close(); server.close(); process.exit(results.some((r) => r.startsWith('FAIL')) ? 1 : 0)
+})

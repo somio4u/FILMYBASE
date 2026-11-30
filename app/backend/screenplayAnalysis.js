@@ -162,6 +162,21 @@ function pickSource(project) {
   return { kind: null, scenes: [], warnings: [] };
 }
 
+// What analyzeScreenplay WOULD create for this project, worked out without touching the database: the scene key, content hash and position of
+// every scene. Used to tell "production already matches the screenplay" from "production disagrees" before anything is written.
+// (Same key and hash rules as the loop inside analyzeScreenplay -- a test proves they agree.)
+export function previewScreenplayScenes(project) {
+  const source = pickSource(project);
+  const seen = new Set();
+  return source.scenes.map((scene, order) => {
+    const base = source.kind === "beats" ? `b${scene.beatIndex}s${scene.sceneIndex}` : `n${scene.number}`;
+    let key = base;
+    for (let dup = 2; seen.has(key); dup++) key = `${base}#${dup}`;
+    seen.add(key);
+    return { key, order, heading: scene.heading, contentHash: sha(JSON.stringify([scene.heading, toRows(scene).map((r) => r.text_hash)])) };
+  });
+}
+
 export async function analyzeScreenplay(db, projectId, { actorUserId = null } = {}) {
   const client = await db.connect();
   try {

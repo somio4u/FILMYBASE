@@ -167,6 +167,7 @@ export default function AiMovieWriteAll({ backendUrl, projectId, language = 'en'
       const response = await fetch(`${backendUrl}/api/ai-movie/stages/screenplay/approve-all`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ projectId }) })
       const body = await response.json().catch(() => ({}))
       if (!response.ok) setError(body.error || W.wrong)
+      else if (body.productionPlanning && !['prepared', 'already_prepared', 'repaired_partial'].includes(body.productionPlanning.status)) setError(`Screenplay approved. ${body.productionPlanning.message || 'Production was not prepared.'}`)
       changedRef.current?.(projectId)
     } catch {
       setError(W.offline)

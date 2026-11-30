@@ -44,6 +44,9 @@ import { sessionTokenOf } from "./sessionToken.js";
 import { analyzeImportedText, numberedHeadingsToPlain, reportLines } from "./importAnalysis.js";
 import { ADD_KIND, PREPARE_PACKETS_KIND, createWriteScenesJobs, publicView as publicWriteJob } from "./writeScenesJobs.js";
 import { WRITE_ALL_KIND, beatIsComplete, planApproveAll, planWriteAll, writeWholeBeat } from "./aiMovieWriteAll.js";
+import { createScreenplayApproval } from "./screenplayApproval.js";
+import { approvalEntry, describeStageApprovals, screenplayContentIdentity } from "./stageApprovals.js";
+import { describeAutoProductionJob, liveCounts, recordPlanningOutcome, registerPreparationRoutes, sanitizeError } from "./productionPreparation.js";
 import { newBlankScene, insertScene, removeSceneAt, moveSceneBy, keepRemoved, restoreRemoved } from "./aiMovieSceneOps.js";
 import { ensureSceneHistorySchema, changedBeats, recordChanges, historyInfo, undoLast, redoLast } from "./aiMovieSceneHistory.js";
 import { renameCharacter as renameAiMovieCharacter, renameUndoInfo, undoRename, ensureRenameUndoSchema } from "./aiMovieRename.js";
@@ -5736,85 +5739,19 @@ async function refreshAiMovieAssetsInBackground(projectId) {
   }
 }
 
-// The whole screenplay is approved (the last beat was approved by hand, or "Approve all" was pressed): the stage is marked approved, and the silent agent
-// refreshes the production asset list from the finished screenplay (best-effort: the approval itself must still succeed if that fails).
-async function completeAiMovieScreenplayApproval(projectId) {
-  await db.query(
-    "UPDATE ai_movie_projects SET stage_status = stage_status || $1::jsonb, updated_at = now() WHERE id = $2",
-    [JSON.stringify({ screenplay: { status: "approved", feedback: null } }), projectId]
-  );
-  // Same silent asset-list refresh every other stage's approval already
-  // does on completion -- screenplay scenes are exactly where brand-new
-  // props/characters/locations tend to show up first, so this stage
-  // needs it as much as any other.
-  try {
-    const latest = (await db.query("SELECT pasted_text, backfill FROM ai_movie_projects WHERE id = $1", [projectId])).rows[0];
-    const referenceMaterialText = await getAiMovieReferenceMaterialText(projectId);
-    const assets = await generateAiMovieAssetExtraction(
-      flattenAiMovieContentForExtraction(latest.pasted_text, latest.backfill, { includeCinematic: true }),
-      referenceMaterialText
-    );
-    await db.query("UPDATE ai_movie_projects SET assets = $1, updated_at = now() WHERE id = $2", [JSON.stringify(assets), projectId]);
-    syncProductionQuietly(db, projectId);
-  } catch (error) {
-    console.error("Silent asset refresh failed after full screenplay approval (approval itself still succeeded):", error.message);
-  }
-}
-
-// Approves one beat of the screenplay. By hand (the button below) approving the LAST beat also approves the whole screenplay stage and tops up the 4-beat
-// writer. `auto: true` is "Write the whole screenplay" approving a beat for the person so the next one can be written: the beat is marked `autoApproved`
-// (so it can still be told apart and read), and neither the stage approval nor the production asset refresh happens — those wait for the person's
-// own "Approve all" after reading. Throws errors that carry a `status`.
-async function approveAiMovieScreenplayBeatNow(projectId, beatIndex, { auto = false } = {}) {
-  const fail = (status, message) => Object.assign(new Error(message), { status });
-  if (!projectId) throw fail(400, "No project to approve into.");
-  const projectResult = await db.query("SELECT backfill FROM ai_movie_projects WHERE id = $1", [projectId]);
-  const project = projectResult.rows[0];
-  if (!project) throw fail(404, "Project not found.");
-
-  const screenplayBeats = project.backfill?.screenplayBeats ?? [];
-  if (!Number.isInteger(beatIndex) || beatIndex < 0 || beatIndex >= screenplayBeats.length) throw fail(400, "Not a valid beat.");
-
-  const { autoApproved: _wasAuto, ...rest } = screenplayBeats[beatIndex]; // approving by hand clears the "approved automatically" mark
-  screenplayBeats[beatIndex] = { ...rest, status: "approved", ...(auto ? { autoApproved: true } : {}) };
-  await saveAiMovieBackfillField(projectId, "screenplayBeats", screenplayBeats);
-
-  const allApproved = screenplayBeats.every((b) => b.status === "approved");
-  if (auto) return { beatIndex, allApproved };
-  if (allApproved) {
-    await completeAiMovieScreenplayApproval(projectId);
-  } else {
-    fillAiMovieScreenplayBuffer(projectId);
-    // Keep the silent agent grabbing production details WHILE the screenplay
-    // is still being written, not only at the end: every 5th approved beat.
-    const approvedCount = screenplayBeats.filter((b) => b.status === "approved").length;
-    if (approvedCount % AI_MOVIE_MID_SCREENPLAY_REFRESH_EVERY === 0) refreshAiMovieAssetsInBackground(projectId);
-  }
-
-  return { beatIndex, allApproved };
-}
-
-// "Approve all": the person has read the screenplay and signs it off in one go — every written beat becomes approved by them (the "approved automatically"
-// marks go away) and the whole stage is approved. Refused while any beat is not written yet.
-async function approveWholeAiMovieScreenplayNow(projectId) {
-  const fail = (status, message) => Object.assign(new Error(message), { status });
-  if (!projectId) throw fail(400, "No project to approve into.");
-  const project = (await db.query("SELECT backfill FROM ai_movie_projects WHERE id = $1", [projectId])).rows[0];
-  if (!project) throw fail(404, "Project not found.");
-  const plan = planApproveAll(project.backfill?.screenplayBeats);
-  if (plan.empty) throw fail(400, "There is no screenplay to approve yet.");
-  const { unwritten } = plan;
-  if (unwritten.length > 0) throw fail(400, `Beat${unwritten.length === 1 ? "" : "s"} ${unwritten.slice(0, 8).join(", ")} ${unwritten.length === 1 ? "is" : "are"} not written yet, so the whole screenplay cannot be approved. Write ${unwritten.length === 1 ? "it" : "them"} first.`);
-  const approved = plan.beats;
-  const changed = plan.changed;
-  await saveAiMovieBackfillField(projectId, "screenplayBeats", approved);
-  await completeAiMovieScreenplayApproval(projectId);
-  return { approved: changed, allApproved: true };
-}
+// Screenplay approval (one beat / the last beat / "Approve all"): the logic lives in screenplayApproval.js so it can be tested;
+// server.js only hands it the helpers it needs.
+const screenplayApproval = createScreenplayApproval({
+  db, saveBackfillField: saveAiMovieBackfillField, fillBuffer: fillAiMovieScreenplayBuffer, refreshAssetsInBackground: refreshAiMovieAssetsInBackground,
+  extractAssets: generateAiMovieAssetExtraction, flattenForExtraction: flattenAiMovieContentForExtraction, getReferenceText: getAiMovieReferenceMaterialText,
+  syncProductionQuietly, planApproveAll, midRefreshEvery: AI_MOVIE_MID_SCREENPLAY_REFRESH_EVERY,
+});
+const approveAiMovieScreenplayBeatNow = (projectId, beatIndex, options) => screenplayApproval.approveBeat(projectId, beatIndex, options);
+const approveWholeAiMovieScreenplayNow = (projectId, actor) => screenplayApproval.approveWhole(projectId, { actor });
 
 app.post("/api/ai-movie/stages/screenplay/approve-all", requireRole("admin"), async (req, res) => {
   try {
-    res.json(await approveWholeAiMovieScreenplayNow(req.body?.projectId));
+    res.json(await approveWholeAiMovieScreenplayNow(req.body?.projectId, req.user));
   } catch (error) {
     if (!error.status) console.error("Approve all failed:", error.message);
     res.status(error.status ?? 500).json({ error: error.message });
@@ -5823,7 +5760,7 @@ app.post("/api/ai-movie/stages/screenplay/approve-all", requireRole("admin"), as
 
 app.post("/api/ai-movie/stages/screenplay/beats/:index/approve", requireRole("admin"), async (req, res) => {
   try {
-    res.json(await approveAiMovieScreenplayBeatNow(req.body.projectId, Number(req.params.index)));
+    res.json(await approveAiMovieScreenplayBeatNow(req.body.projectId, Number(req.params.index), { actor: req.user }));
   } catch (error) {
     res.status(error.status ?? 500).json({ error: error.message });
   }
@@ -7641,7 +7578,7 @@ app.get("/api/ai-movie/projects/:id/auto-production", requireRole("admin"), asyn
     res.status(404).json({ error: "Project not found." });
     return;
   }
-  res.json({ job: row.auto_production_job ?? null });
+  res.json({ job: describeAutoProductionJob(row.auto_production_job ?? null, await liveCounts(db, req.params.id)) });
 });
 
 // "Run again": repeats the phase that stopped (e.g. after raising the money limit).
@@ -7678,9 +7615,10 @@ app.post("/api/ai-movie/stages/:stage/approve", requireRole("admin"), async (req
     return;
   }
 
+  const beforeApproval = (await db.query("SELECT backfill FROM ai_movie_projects WHERE id = $1", [projectId])).rows[0];
   await db.query(
     "UPDATE ai_movie_projects SET stage_status = stage_status || $1::jsonb, updated_at = now() WHERE id = $2",
-    [JSON.stringify({ [stageKey]: { status: "approved", feedback: null } }), projectId]
+    [JSON.stringify({ [stageKey]: approvalEntry({ user: req.user, via: "approve", contentIdentity: stageKey === "screenplay" ? screenplayContentIdentity(beforeApproval?.backfill) : null }) }), projectId]
   );
 
   const projectResult = await db.query("SELECT pasted_text, backfill FROM ai_movie_projects WHERE id = $1", [projectId]);
@@ -7721,16 +7659,21 @@ app.post("/api/ai-movie/stages/:stage/approve", requireRole("admin"), async (req
   // Approving the screenplay starts production planning: read it into production, record its version and open a
   // draft Production Blueprint. Free (no AI call); best effort — approval itself must succeed regardless.
   let blueprint = null;
+  let productionPlanning = null;
   if (stageKey === "screenplay") {
     try {
       blueprint = await onScreenplayApproved(db, projectId, { actorUserId: req.user?.id });
+      productionPlanning = { status: blueprint?.analyzed === false ? "blocked" : "prepared", message: blueprint?.analyzed === false ? sanitizeError(blueprint.reason) : null };
+      await recordPlanningOutcome(db, projectId, { ok: blueprint?.analyzed !== false, status: productionPlanning.status, message: productionPlanning.message, trigger: "stage_approve", actorUserId: req.user?.id });
     } catch (error) {
-      console.error("Production planning after screenplay approval failed (approval itself still succeeded):", error.message);
+      console.error("Production planning after screenplay approval failed (approval itself still succeeded):", sanitizeError(error));
+      productionPlanning = { status: "failed", message: `Production could not be prepared: ${sanitizeError(error)} You can try again from the Production page.` };
+      await recordPlanningOutcome(db, projectId, { ok: false, status: "failed", message: sanitizeError(error), trigger: "stage_approve", actorUserId: req.user?.id });
     }
     startAutoProduction(projectId, req.headers.cookie, { phase: "prepare" }).catch((error) => console.error("Auto production could not start:", error.message));
   }
 
-  res.json({ ok: true, assets, blueprint });
+  res.json({ ok: true, assets, blueprint, ...(productionPlanning ? { productionPlanning } : {}) });
 });
 
 app.get("/api/ai-movie/projects", requireRole("admin"), async (req, res) => {
@@ -7755,6 +7698,8 @@ app.get("/api/ai-movie/projects/:id", requireRole("admin"), async (req, res) => 
     res.status(404).json({ error: "Project not found." });
     return;
   }
+  // Worked out from the STORED project, before the display-only tidying below rewrites scene text (the content identity must match what was saved).
+  const approvals = describeStageApprovals(row);
 
   // Self-heal any beat abandoned mid-generation by a server restart before
   // the response reflects it, so simply opening the project is enough to
@@ -7812,14 +7757,11 @@ app.get("/api/ai-movie/projects/:id", requireRole("admin"), async (req, res) => 
     detectedStage: row.detected_stage,
     backfill: row.backfill,
     assets: row.assets,
-    // A project saved before the step-by-step review chain existed has no
-    // stage_status at all — treat everything already present in its
-    // backfill as approved, same as this pipeline always treated it,
-    // rather than suddenly asking for a review pass on old work.
-    stageStatus:
-      row.stage_status && Object.keys(row.stage_status).length > 0
-        ? row.stage_status
-        : Object.fromEntries(Object.keys(row.backfill ?? {}).map((key) => [key, { status: "approved", feedback: null }])),
+    // A project saved before the step-by-step review chain existed has no stage_status at all — everything already present in its backfill
+    // still reads as approved on screen (so old work is not suddenly sent for review), but those entries now carry inferred: true, and
+    // stageApprovals says honestly which stages are RECORDED approvals and which are only inferred, pending, rejected or stale.
+    stageStatus: approvals.stageStatus,
+    stageApprovals: approvals.stageApprovals,
   });
 });
 
@@ -22070,6 +22012,7 @@ registerEventRoutes(app, db, requireRole);
 // Production workflow routes (agent data -> Production Dossier). See production.js.
 registerProductionRoutes(app, db, requireRole);
 registerDesignTaskRoutes(app, db, requireRole);
+registerPreparationRoutes(app, db, requireRole, { allowedOrigin: FRONTEND_URL });
 registerBlueprintRoutes(app, db, requireRole);
 registerPlanningRoutes(app, db, requireRole);
 registerStudioRoutes(app, db, requireRole);

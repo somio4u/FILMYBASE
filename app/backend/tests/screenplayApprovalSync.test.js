@@ -40,7 +40,10 @@ test("1. approving the LAST beat registers production information, records the a
   assert.equal(s.approvedBy.id, 7); assert.equal(s.approvedBy.name, "Test Director");
   assert.match(s.approvedAt, /^\d{4}-\d\d-\d\dT/); assert.ok(s.contentIdentity, "content identity recorded");
   assert.equal(c.generations, 0, "no paid media row"); assert.equal(c.shots, 0, "approval does not cut shots");
-  assert.equal((await db.query("SELECT auto_production_job FROM ai_movie_projects WHERE id = $1", [pid])).rows[0].auto_production_job, null, "Auto Production not started");
+  // Phase 2.5: approval leaves only the first-step GUIDANCE in the job record (so Express users still see what to do next). It never starts anything:
+  // the job is not running and has not reached the shots or finish phases.
+  const job = (await db.query("SELECT auto_production_job FROM ai_movie_projects WHERE id = $1", [pid])).rows[0].auto_production_job;
+  assert.ok(job === null || (job.phase === "prepare" && job.status !== "running" && job.next === "create_shots"), "Auto Production not started: " + JSON.stringify(job));
   assert.deepEqual(net.calls, [], "no network call");
 });
 

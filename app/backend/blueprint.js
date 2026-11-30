@@ -106,8 +106,8 @@ export async function registerScreenplayVersion(db, projectId, source = "approva
 // sure a draft Blueprint exists for it. Everything here is free (no AI call). Existing approved work is NOT touched:
 // if the screenplay changed, the newer version is recorded and the Blueprint / prompts / media made from the older
 // one are reported as stale by the manifest (never deleted).
-export async function onScreenplayApproved(db, projectId, { actorUserId = null } = {}) {
-  const analysis = await analyzeScreenplay(db, projectId, { actorUserId });
+export async function onScreenplayApproved(db, projectId, { actorUserId = null, beforeWrite = null } = {}) {
+  const analysis = await analyzeScreenplay(db, projectId, { actorUserId, beforeWrite });
   if (analysis.outcome !== "analyzed") return { analyzed: false, reason: analysis.message ?? analysis.outcome };
   const version = await registerScreenplayVersion(db, projectId, "approval");
   const blueprint = await ensureDraftBlueprint(db, projectId, version.version);
@@ -277,9 +277,5 @@ export function registerBlueprintRoutes(app, db, requireRole) {
     res.json({ versions: (await db.query("SELECT version, fingerprint, scene_count, source, created_at FROM production_screenplay_versions WHERE project_id = $1 ORDER BY version DESC", [projectId])).rows });
   }));
 
-  // Re-read the approved screenplay into production (also what approving the screenplay does automatically).
-  app.post("/api/production/:projectId/blueprint/sync", admin, wrap(async (req, res) => {
-    const projectId = await project(req);
-    res.json(await onScreenplayApproved(db, projectId, { actorUserId: req.user?.id }));
-  }));
+  // POST /api/production/:projectId/blueprint/sync (re-read the screenplay into Production) lives in blueprintSyncGuard.js: it is guarded.
 }

@@ -173,15 +173,18 @@ export function previewScreenplayScenes(project) {
     let key = base;
     for (let dup = 2; seen.has(key); dup++) key = `${base}#${dup}`;
     seen.add(key);
-    return { key, order, heading: scene.heading, contentHash: sha(JSON.stringify([scene.heading, toRows(scene).map((r) => r.text_hash)])) };
+    const rows = toRows(scene);
+    return { key, order, heading: scene.heading, contentHash: sha(JSON.stringify([scene.heading, rows.map((r) => r.text_hash)])), elementHashes: rows.map((r) => r.text_hash) };
   });
 }
 
-export async function analyzeScreenplay(db, projectId, { actorUserId = null } = {}) {
+// `beforeWrite(client, { project, existing })`, when given, runs INSIDE the transaction, after the project row is locked and before anything is written.
+// It may throw to stop the whole analysis (nothing is written). Checking and writing under one lock means nothing can change in between.
+export async function analyzeScreenplay(db, projectId, { actorUserId = null, beforeWrite = null } = {}) {
   const client = await db.connect();
   try {
     await client.query("BEGIN");
-    const project = (await client.query("SELECT id, pasted_text, backfill FROM ai_movie_projects WHERE id = $1 FOR UPDATE", [projectId])).rows[0];
+    const project = (await client.query("SELECT id, pasted_text, backfill, stage_status FROM ai_movie_projects WHERE id = $1 FOR UPDATE", [projectId])).rows[0];
     if (!project) {
       await client.query("ROLLBACK");
       return { outcome: "not_found" };
@@ -194,6 +197,7 @@ export async function analyzeScreenplay(db, projectId, { actorUserId = null } = 
 
     // ---- scenes ----
     const existing = (await client.query("SELECT * FROM production_scenes WHERE project_id = $1", [projectId])).rows;
+    if (beforeWrite) await beforeWrite(client, { project, existing });
     const byKey = new Map(existing.map((s) => [s.source_key, s]));
     let sceneCounter = existing.reduce((m, s) => Math.max(m, parseInt(s.code.replace(/\D/g, ""), 10) || 0), 0);
     let dialogueCounter = Number((await client.query("SELECT COALESCE(MAX(NULLIF(regexp_replace(code, '\\D', '', 'g'), '')::int), 0) AS n FROM production_scene_elements WHERE project_id = $1", [projectId])).rows[0].n);

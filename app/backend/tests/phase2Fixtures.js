@@ -69,3 +69,25 @@ export function blockNetwork() {
   globalThis.fetch = async (...a) => { calls.push(String(a[0])); throw new Error("NETWORK BLOCKED IN TEST"); };
   return { calls, restore: () => { globalThis.fetch = real; } };
 }
+
+// ---- Phase 2.5: downstream production data (what a destructive re-read must never destroy) ----
+// Prepares production for a project (real code path) and returns its scene rows.
+export async function prepared(db, pid) {
+  const { prepareProduction } = await import("../productionPreparation.js");
+  const r = await prepareProduction(db, pid, { actorUserId: 1 });
+  if (!["prepared", "already_prepared"].includes(r.status)) throw new Error(`fixture could not prepare production: ${r.status}`);
+  return (await db.query("SELECT * FROM production_scenes WHERE project_id = $1 ORDER BY order_index", [pid])).rows;
+}
+// A shot on the scene, linked to its first dialogue line, with an APPROVED voice and a prompt for that line.
+export async function addDownstream(db, pid, sceneId) {
+  const element = (await db.query("SELECT id FROM production_scene_elements WHERE scene_id = $1 AND kind = 'dialogue' ORDER BY order_index LIMIT 1", [sceneId])).rows[0].id;
+  const code = `SH${String((await db.query("SELECT count(*)::int AS n FROM production_shots WHERE project_id = $1", [pid])).rows[0].n + 1).padStart(3, "0")}`;
+  const shot = (await db.query("INSERT INTO production_shots (project_id, scene_id, code, order_index, description, shot_status) VALUES ($1,$2,$3,0,'synthetic shot','approved') RETURNING id", [pid, sceneId, code])).rows[0].id;
+  await db.query("INSERT INTO production_shot_dialogue (shot_id, element_id) VALUES ($1,$2)", [shot, element]);
+  const voice = (await db.query("INSERT INTO production_generations (project_id, kind, element_id, version, prompt, status, review, cost_usd) VALUES ($1,'audio',$2,1,'synthetic voice prompt','ready','approved',0.01) RETURNING id", [pid, element])).rows[0].id;
+  const prompt = (await db.query("INSERT INTO production_prompts (project_id, purpose, element_id, version, status, text) VALUES ($1,'audio',$2,1,'current','synthetic prompt text') RETURNING id", [pid, element])).rows[0].id;
+  return { element, shot, voice, prompt };
+}
+// Edit the dialogue line of scene n (0-based, beat 0) in the stored screenplay
+export const editLine = (db, pid, sceneIndex, text) => db.query("UPDATE ai_movie_projects SET backfill = jsonb_set(backfill, ARRAY['screenplayBeats','0','scenes',$2,'content','1','line','en'], to_jsonb($3::text)) WHERE id = $1", [pid, String(sceneIndex), text]);
+export const appendScene = (db, pid, heading = "INT. NEW PLACE - NIGHT") => db.query("UPDATE ai_movie_projects SET backfill = jsonb_set(backfill, '{screenplayBeats,0,scenes}', (backfill->'screenplayBeats'->0->'scenes') || $2::jsonb) WHERE id = $1", [pid, JSON.stringify([{ sceneHeading: { en: heading, hi: heading }, action: { en: "Synthetic new action.", hi: "Synthetic new action." }, estimatedMinutes: 1 }])]);

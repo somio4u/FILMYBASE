@@ -1,6 +1,7 @@
 // A new draft made from the owner's OWN final screenplay: the draft chosen is copied (story, synopsis, characters, three acts, beat sheet — all the same), and the
 // copy's screenplay is replaced by the uploaded one. The draft it was copied from, and every other draft, stay exactly as they are.
 import { branchDraft, getDraft, httpError } from "./drafts.js";
+import { approvalEntry, screenplayContentIdentity, stageWrite } from "./stageApprovals.js";
 import { assignScenesToBeats } from "./screenplayTextParser.js";
 
 // scenes: AI Movie scenes WITH estimatedMinutes. Returns { draft, scenes, beats }.
@@ -18,7 +19,8 @@ export async function createDraftFromScreenplay(db, { parentDraftId, scenes, fil
     const backfill = { ...(clone.backfill ?? {}), screenplayBeats: groups.map((g) => ({ status: "approved", feedback: null, scenes: g.map((i) => scenes[i]) })) };
     delete backfill.removedScenes; // the copied draft's removed-scene list belongs to the old screenplay
     backfill.uploadedScreenplay = { filename: String(filename ?? "").slice(0, 160), at: new Date().toISOString() }; // the owner's own words: nothing changes them on its own
-    const stageStatus = { ...(clone.stage_status ?? {}), screenplay: { status: "approved", feedback: null } };
+    // the owner's own uploaded final screenplay: a trusted import, not a click; an old copied record keeps its other stages looking approved
+    const stageStatus = stageWrite(clone.stage_status, backfill, { screenplay: approvalEntry({ provenance: { kind: "trusted_import", source: "draft_from_screenplay" }, contentIdentity: screenplayContentIdentity(backfill) }) });
     await db.query("UPDATE ai_movie_projects SET backfill = $1, stage_status = $2, updated_at = now() WHERE id = $3", [JSON.stringify(backfill), JSON.stringify(stageStatus), draft.project_ref]);
     // "Continue Draft" opens at the screenplay: that is the part the owner brought
     await db.query("UPDATE project_drafts SET current_stage = 'screenplay', updated_at = now() WHERE id = $1", [draft.id]);

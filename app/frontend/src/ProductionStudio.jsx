@@ -82,6 +82,7 @@ export function PreparationPanel({ projectId, backendUrl, onChange }) {
   const [startedAt, setStartedAt] = useState(0)
   const [now, setNow] = useState(Date.now())
   const [message, setMessage] = useState('')
+  const [preview, setPreview] = useState(null)
   const load = useCallback(async () => { const data = await getJson(`${backendUrl}/api/production/${projectId}/preparation`); if (data) setStatus(data) }, [backendUrl, projectId])
   useEffect(() => { load() }, [load])
   useEffect(() => { if (!busy) return undefined; const timer = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(timer) }, [busy])
@@ -100,6 +101,26 @@ export function PreparationPanel({ projectId, backendUrl, onChange }) {
     onChange?.()
   }
 
+  // Read-only: what re-reading the screenplay into Production would do. Writes nothing.
+  async function showPreview() {
+    setBusy('preview'); setStartedAt(Date.now()); setNow(Date.now())
+    const data = await getJson(`${backendUrl}/api/production/${projectId}/blueprint/sync-preview`)
+    setPreview(data); setBusy(null)
+  }
+  // Re-read the screenplay into Production. The server refuses (409) whenever it would touch work that depends on the old screenplay; there is no override.
+  async function reRead() {
+    setBusy('reread'); setStartedAt(Date.now()); setNow(Date.now()); setMessage('')
+    let result = ''
+    try {
+      const response = await fetch(`${backendUrl}/api/production/${projectId}/blueprint/sync`, { method: 'POST' })
+      const data = await response.json().catch(() => ({}))
+      result = response.ok ? (data.analyzed === false ? (data.reason || 'Nothing could be read from the screenplay.') : 'The screenplay was read into Production. Nothing that depends on older scenes was touched.') : (data.error || 'Nothing was changed.')
+      if (data.preview) setPreview(data.preview)
+    } catch { result = 'Could not reach the server. Nothing was changed. Please try again.' }
+    await load()
+    setMessage(result); setBusy(null); onChange?.()
+  }
+
   if (!status) return null
   const quiet = status.readiness === 'prepared' && !status.job?.stale
   if (quiet && !message) return null
@@ -108,16 +129,27 @@ export function PreparationPanel({ projectId, backendUrl, onChange }) {
   return (
     <section className="dossier-card" style={{ margin: '12px 0' }} aria-label="Production preparation">
       <strong>Production preparation</strong>
-      <p className="dossier-fine-print">Screenplay approval: <strong>{{ recorded: 'approved', inferred: 'assumed approved (older project, never recorded)', stale: 'changed since it was approved', pending: 'not approved yet', rejected: 'changes requested', error: 'error', not_started: 'not started' }[status.approval?.state] ?? status.approval?.state}</strong>
-        {status.approval?.approvedBy?.name ? ` · by ${status.approval.approvedBy.name}` : ''}{status.approval?.approvedAt ? ` · ${new Date(status.approval.approvedAt).toLocaleString()}` : ''}{status.approval?.inherited ? ' · copied from the original project' : ''}</p>
+      <p className="dossier-fine-print">Screenplay approval: <strong>{status.approval?.label ?? status.approval?.state}</strong></p>
       <p className={failed ? 'dossier-error' : 'dossier-message'}>{failed ? `Last attempt failed: ${status.planning.message || 'unknown reason'}` : status.blockedReason || status.message}</p>
       {status.conflict && <p className="dossier-fine-print">Production holds {status.conflict.existing} scene(s); the screenplay has {status.conflict.expected}. Changed: {status.conflict.changed} · missing from Production: {status.conflict.missing} · only in Production: {status.conflict.extra}. Nothing was changed.</p>}
-      {busy && <p className="floating-agent-stage-line" role="status"><span className="floating-agent-spinner" aria-hidden="true" /><span>{busy === 'confirm' ? 'Recording your approval' : 'Reading the screenplay into Production'}… {seconds}s</span></p>}
+      {busy && <p className="floating-agent-stage-line" role="status"><span className="floating-agent-spinner" aria-hidden="true" /><span>{busy === 'confirm' ? 'Recording your approval' : busy === 'preview' ? 'Checking what a re-read would change' : 'Reading the screenplay into Production'}… {seconds}s</span></p>}
       <div className="pipe-toolbar">
         {status.action === 'confirm_approval' && <button type="button" className="choose-button" onClick={() => act('confirm')} disabled={Boolean(busy)}>Confirm this screenplay is approved</button>}
-        {(status.action === 'prepare' || status.action === 'retry') && <button type="button" className="choose-button" onClick={() => act('prepare')} disabled={Boolean(busy)}>{status.action === 'retry' ? 'Try again: prepare production' : 'Prepare production'}</button>}
+        {status.action === 'review_conflict' && <button type="button" className="choose-button" onClick={showPreview} disabled={Boolean(busy)}>See what a re-read would change</button>}
+      {status.action === 'review_conflict' && <button type="button" className="choose-button" onClick={reRead} disabled={Boolean(busy)}>Re-read the screenplay (safe cases only)</button>}
+      {(status.action === 'prepare' || status.action === 'retry') && <button type="button" className="choose-button" onClick={() => act('prepare')} disabled={Boolean(busy)}>{status.action === 'retry' ? 'Try again: prepare production' : 'Prepare production'}</button>}
       </div>
       {status.action === 'prepare' || status.action === 'retry' ? <p className="dossier-fine-print">Free and safe to repeat: it reads the approved screenplay into Production. It makes no pictures, voices or video, and uses no money.</p> : null}
+      {preview && (
+        <div className="dossier-fine-print" role="region" aria-label="What a re-read would change">
+          <p><strong>{preview.classification === 'conflict' ? 'A re-read is NOT safe: it would touch work that depends on the old screenplay.' : 'A re-read would be safe.'}</strong> Scenes: {preview.counts?.unchanged ?? 0} unchanged · {preview.counts?.rewritten ?? 0} changed · {preview.counts?.new ?? 0} new · {preview.counts?.removed ?? 0} gone from the screenplay.</p>
+          {(preview.positionalConflicts ?? []).length > 0 && <p>A different scene now sits where an existing scene was: {(preview.positionalConflicts).map((c) => c.sceneCode).join(', ')}.</p>}
+          {(preview.protectedScenes ?? []).map((s) => (
+            <p key={s.sceneCode}>{s.sceneCode} (scene {s.sceneNumber}): {s.shots} shot(s) ({s.approvedShots} approved), {s.voiceGenerations} voice(s) ({s.approvedVoiceGenerations} approved), {s.prompts} prompt(s), {s.dialogueLinesToDelete} dialogue line(s) would be removed.</p>
+          ))}
+          {preview.classification === 'conflict' && <p>Nothing is changed. Updating changed scenes that already have shots, voices or prompts will be possible once scenes keep a permanent identity; until then they are left exactly as they are.</p>}
+        </div>
+      )}
       {message && <p className="dossier-message" role="status">{message}</p>}
       {status.job?.stale && <p className="dossier-fine-print">Note: {status.job.message}</p>}
     </section>

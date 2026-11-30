@@ -44,9 +44,14 @@ import { sessionTokenOf } from "./sessionToken.js";
 import { analyzeImportedText, numberedHeadingsToPlain, reportLines } from "./importAnalysis.js";
 import { ADD_KIND, PREPARE_PACKETS_KIND, createWriteScenesJobs, publicView as publicWriteJob } from "./writeScenesJobs.js";
 import { WRITE_ALL_KIND, beatIsComplete, planApproveAll, planWriteAll, writeWholeBeat } from "./aiMovieWriteAll.js";
-import { createScreenplayApproval } from "./screenplayApproval.js";
-import { approvalEntry, describeStageApprovals, screenplayContentIdentity } from "./stageApprovals.js";
-import { describeAutoProductionJob, liveCounts, recordPlanningOutcome, registerPreparationRoutes, sanitizeError } from "./productionPreparation.js";
+import { createScreenplayApproval, recordApprovalGuidance } from "./screenplayApproval.js";
+import { createCsrfGuard, trustedOriginsFromEnv } from "./csrfGuard.js";
+import { registerBlueprintSyncRoutes } from "./blueprintSyncGuard.js";
+import { createInternalCalls } from "./internalCalls.js";
+import { approvalEntry, describeStageApprovals, screenplayContentIdentity, stageWriteSql, stageWriteValues } from "./stageApprovals.js";
+import { provenanceOf } from "./internalCalls.js";
+import { canStartPhase } from "./autoProductionState.js";
+import { describeAutoProductionJob, liveCounts, registerPreparationRoutes, registerProductionAfterApproval } from "./productionPreparation.js";
 import { newBlankScene, insertScene, removeSceneAt, moveSceneBy, keepRemoved, restoreRemoved } from "./aiMovieSceneOps.js";
 import { ensureSceneHistorySchema, changedBeats, recordChanges, historyInfo, undoLast, redoLast } from "./aiMovieSceneHistory.js";
 import { renameCharacter as renameAiMovieCharacter, renameUndoInfo, undoRename, ensureRenameUndoSchema } from "./aiMovieRename.js";
@@ -100,7 +105,7 @@ import { GENRES as DOCTOR_GENRES } from "./dialogueDoctor.js";
 import { withSceneTag, tagOfScene } from "./aiMovieSceneNotes.js";
 import { withWritingStyle, dialogueStyleText } from "./writingStyleGuide.js";
 import { ensureAiMovieLanguageSchema, registerAiMovieLanguageRoutes } from "./aiMovieLanguage.js";
-import { onScreenplayApproved, registerBlueprintRoutes } from "./blueprint.js";
+import { registerBlueprintRoutes } from "./blueprint.js";
 import { registerPlanningRoutes } from "./planning.js";
 import { registerStudioRoutes } from "./studio.js";
 import { registerTimelineRoutes } from "./timeline.js";
@@ -1470,6 +1475,16 @@ app.disable("x-powered-by");
 app.use(securityHeaders({ production: process.env.NODE_ENV === "production" }));
 app.use(cors({ origin: FRONTEND_URL, credentials: true, exposedHeaders: ["Content-Disposition"] })); // the page reads the file name of a download from this header
 app.use(cookieParser());
+// CROSS-SITE REQUEST PROTECTION (csrfGuard.js): the login cookie is sent on cross-site requests, so every state-changing request must come from a
+// trusted site (FRONTEND_URL and TRUSTED_ORIGINS, exact origins only) before anything is read, written or sent to an AI provider.
+// `internalCalls` lets this server call its OWN routes (Auto Production, the Auto Screenplay Agent) with a secret that exists only in this process.
+const SESSION_COOKIE = "session_token";
+const internalCalls = createInternalCalls();
+app.use((req, res, next) => { req.internalCall = internalCalls.verify(req); next(); });
+app.use(createCsrfGuard({
+  trustedOrigins: trustedOriginsFromEnv({ ...process.env, FRONTEND_URL }), sessionCookieName: SESSION_COOKIE,
+  onReject: (info) => console.warn(`Refused a cross-site request: ${info.method} ${info.path} (${info.reason}, origin ${info.origin ?? "none"})`),
+}));
 // A pasted-in screenplay (the /import-screenplay-for-production text route)
 // can easily run past Express's 100kb default — a real feature-length or
 // multi-episode script routinely does.
@@ -1556,7 +1571,6 @@ function photoUrlFor(filename) {
 // different permissions per role, instead of one shared link everyone uses
 // identically. Sessions are a random token in an httpOnly cookie, looked up
 // against the sessions table — no JWT library needed for this scale.
-const SESSION_COOKIE = "session_token";
 const SESSION_DURATION_MS = 30 * 24 * 60 * 60 * 1000; // 30 days
 
 function hashPassword(password, salt = crypto.randomBytes(16).toString("hex")) {
@@ -3945,9 +3959,10 @@ const AI_MOVIE_STAGE_ORDER = ["story", "synopsis", "characterArc", "threeAct", "
 // review step. -1 ('other') means nothing is confidently covered.
 const AI_MOVIE_DETECTED_STAGE_COVERED_INDEX = { concept: 0, story: 0, synopsis: 1, bitsheet: 4, screenplay: 5, other: -1 };
 
-function approvedStageStatusUpTo(index) {
+// Stages the app marks approved itself when a project starts from material that already covers them (never a person's click, so never recorded as one).
+function approvedStageStatusUpTo(index, provenance = { kind: "system", source: "creation" }) {
   const status = {};
-  for (let i = 0; i <= index; i++) status[AI_MOVIE_STAGE_ORDER[i]] = { status: "approved", feedback: null };
+  for (let i = 0; i <= index; i++) status[AI_MOVIE_STAGE_ORDER[i]] = approvalEntry({ provenance });
   return status;
 }
 
@@ -5747,11 +5762,11 @@ const screenplayApproval = createScreenplayApproval({
   syncProductionQuietly, planApproveAll, midRefreshEvery: AI_MOVIE_MID_SCREENPLAY_REFRESH_EVERY,
 });
 const approveAiMovieScreenplayBeatNow = (projectId, beatIndex, options) => screenplayApproval.approveBeat(projectId, beatIndex, options);
-const approveWholeAiMovieScreenplayNow = (projectId, actor) => screenplayApproval.approveWhole(projectId, { actor });
+const approveWholeAiMovieScreenplayNow = (projectId, actor, provenance) => screenplayApproval.approveWhole(projectId, { actor, provenance });
 
 app.post("/api/ai-movie/stages/screenplay/approve-all", requireRole("admin"), async (req, res) => {
   try {
-    res.json(await approveWholeAiMovieScreenplayNow(req.body?.projectId, req.user));
+    res.json(await approveWholeAiMovieScreenplayNow(req.body?.projectId, req.user, provenanceOf(req)));
   } catch (error) {
     if (!error.status) console.error("Approve all failed:", error.message);
     res.status(error.status ?? 500).json({ error: error.message });
@@ -5760,7 +5775,7 @@ app.post("/api/ai-movie/stages/screenplay/approve-all", requireRole("admin"), as
 
 app.post("/api/ai-movie/stages/screenplay/beats/:index/approve", requireRole("admin"), async (req, res) => {
   try {
-    res.json(await approveAiMovieScreenplayBeatNow(req.body.projectId, Number(req.params.index), { actor: req.user }));
+    res.json(await approveAiMovieScreenplayBeatNow(req.body.projectId, Number(req.params.index), { actor: req.user, provenance: provenanceOf(req) }));
   } catch (error) {
     res.status(error.status ?? 500).json({ error: error.message });
   }
@@ -7434,8 +7449,7 @@ async function startAutoProduction(projectId, cookie, { phase = "prepare", force
   const row = (await db.query("SELECT auto_production_job, screenplay_only FROM ai_movie_projects WHERE id = $1", [id])).rows[0];
   if (!row) return false;
   const job = row.auto_production_job;
-  const fresh = job?.updatedAt && Date.now() - Date.parse(job.updatedAt) < 15 * 60 * 1000;
-  if (!force && job && (job.status === "done" || (job.status === "running" && fresh))) return false;
+  if (!canStartPhase(job, phase, { force })) return false; // also: approving a screenplay again never resets a later phase (autoProductionState.js)
 
   autoProductionRunning.add(id);
   autoProductionCancelled.delete(id);
@@ -7448,7 +7462,7 @@ async function startAutoProduction(projectId, cookie, { phase = "prepare", force
     try {
       const response = await fetch(`http://127.0.0.1:${PORT}${path}`, {
         method,
-        headers: { cookie: cookie ?? "", "Content-Type": "application/json" },
+        headers: { cookie: cookie ?? "", "Content-Type": "application/json", ...internalCalls.headers("auto_production") },
         body: method === "GET" ? undefined : JSON.stringify(body ?? {}),
       });
       return { ok: response.ok, status: response.status, data: await response.json().catch(() => ({})) };
@@ -7468,7 +7482,7 @@ async function startAutoProduction(projectId, cookie, { phase = "prepare", force
 // no critics, no rounds. The project is the screenplay itself, every story stage counts as done, and the director goes straight
 // to the Storyboard Designer. Adu reads the screenplay in production (scenes) at once; the characters, environments and
 // properties are read when the director presses "Create shot division from screenplay".
-const ALL_STAGES_APPROVED = () => approvedStageStatusUpTo(AI_MOVIE_DETECTED_STAGE_COVERED_INDEX.screenplay);
+const ALL_STAGES_APPROVED = () => approvedStageStatusUpTo(AI_MOVIE_DETECTED_STAGE_COVERED_INDEX.screenplay, { kind: "trusted_import", source: "upload" }); // an uploaded final screenplay
 
 async function createScreenplayOnlyProject({ title, text, userId, cookie }) {
   const inserted = await db.query(
@@ -7615,11 +7629,12 @@ app.post("/api/ai-movie/stages/:stage/approve", requireRole("admin"), async (req
     return;
   }
 
+  // WHO is approving: a person's click, or one of this server's own workers acting for them (proved by the per-process secret, never by a header
+  // a client could send). The record keeps the two apart. An old project with an EMPTY stage record keeps its other stages looking approved.
   const beforeApproval = (await db.query("SELECT backfill FROM ai_movie_projects WHERE id = $1", [projectId])).rows[0];
-  await db.query(
-    "UPDATE ai_movie_projects SET stage_status = stage_status || $1::jsonb, updated_at = now() WHERE id = $2",
-    [JSON.stringify({ [stageKey]: approvalEntry({ user: req.user, via: "approve", contentIdentity: stageKey === "screenplay" ? screenplayContentIdentity(beforeApproval?.backfill) : null }) }), projectId]
-  );
+  const entry = approvalEntry({ user: req.user, provenance: provenanceOf(req), via: "approve", contentIdentity: stageKey === "screenplay" ? screenplayContentIdentity(beforeApproval?.backfill) : null });
+  const [whenEmpty, merge] = stageWriteValues(beforeApproval?.backfill, { [stageKey]: entry });
+  await db.query(`UPDATE ai_movie_projects SET stage_status = ${stageWriteSql}, updated_at = now() WHERE id = $3`, [JSON.stringify(whenEmpty), JSON.stringify(merge), projectId]);
 
   const projectResult = await db.query("SELECT pasted_text, backfill FROM ai_movie_projects WHERE id = $1", [projectId]);
   const project = projectResult.rows[0];
@@ -7656,24 +7671,16 @@ app.post("/api/ai-movie/stages/:stage/approve", requireRole("admin"), async (req
     }
   }
 
-  // Approving the screenplay starts production planning: read it into production, record its version and open a
-  // draft Production Blueprint. Free (no AI call); best effort — approval itself must succeed regardless.
-  let blueprint = null;
+  // Approving the screenplay registers it in Production through the same guarded, idempotent mechanism every approval path uses (free: no AI call).
+  // It never overwrites or remaps existing production work (a mismatch is reported, not applied), and it NO LONGER restarts Auto Production: the
+  // first-step guidance is written into the job record instead, and a later-phase job (shots waiting for approval, a finished plan) is left alone.
   let productionPlanning = null;
   if (stageKey === "screenplay") {
-    try {
-      blueprint = await onScreenplayApproved(db, projectId, { actorUserId: req.user?.id });
-      productionPlanning = { status: blueprint?.analyzed === false ? "blocked" : "prepared", message: blueprint?.analyzed === false ? sanitizeError(blueprint.reason) : null };
-      await recordPlanningOutcome(db, projectId, { ok: blueprint?.analyzed !== false, status: productionPlanning.status, message: productionPlanning.message, trigger: "stage_approve", actorUserId: req.user?.id });
-    } catch (error) {
-      console.error("Production planning after screenplay approval failed (approval itself still succeeded):", sanitizeError(error));
-      productionPlanning = { status: "failed", message: `Production could not be prepared: ${sanitizeError(error)} You can try again from the Production page.` };
-      await recordPlanningOutcome(db, projectId, { ok: false, status: "failed", message: sanitizeError(error), trigger: "stage_approve", actorUserId: req.user?.id });
-    }
-    startAutoProduction(projectId, req.headers.cookie, { phase: "prepare" }).catch((error) => console.error("Auto production could not start:", error.message));
+    productionPlanning = await registerProductionAfterApproval(db, projectId, { actorUserId: req.user?.id });
+    await recordApprovalGuidance(db, projectId, productionPlanning);
   }
 
-  res.json({ ok: true, assets, blueprint, ...(productionPlanning ? { productionPlanning } : {}) });
+  res.json({ ok: true, assets, blueprint: null, ...(productionPlanning ? { productionPlanning } : {}) });
 });
 
 app.get("/api/ai-movie/projects", requireRole("admin"), async (req, res) => {
@@ -8138,7 +8145,7 @@ async function saveAiMovieFilledStage(projectId, stageKey, content) {
   const backfill = { ...(result.rows[0]?.backfill ?? {}), [stageKey]: content };
   await db.query(
     "UPDATE ai_movie_projects SET backfill = $1, stage_status = stage_status || $2::jsonb, updated_at = now() WHERE id = $3",
-    [JSON.stringify(backfill), JSON.stringify({ [stageKey]: { status: "approved", feedback: null } }), projectId]
+    [JSON.stringify(backfill), JSON.stringify({ [stageKey]: approvalEntry({ provenance: { kind: "system", source: "creation" } }) }), projectId]
   );
 }
 
@@ -21951,7 +21958,7 @@ async function handleAiMovieBibleApproved(projectId, bible) {
       const latest = (await aiMovieBackfillOf(projectId)).backfill ?? {};
       await db.query(
         "UPDATE ai_movie_projects SET backfill = $2, stage_status = COALESCE(stage_status,'{}'::jsonb) || $3::jsonb, title = COALESCE(title, $4), detected_stage = COALESCE(detected_stage, 'concept'), updated_at = now() WHERE id = $1",
-        [projectId, JSON.stringify({ ...latest, story: data }), JSON.stringify({ story: { status: "approved", feedback: null } }), data.title?.en ?? bible.promise?.title ?? null]
+        [projectId, JSON.stringify({ ...latest, story: data }), JSON.stringify({ story: approvalEntry({ provenance: { kind: "system", source: "creation" } }) }), data.title?.en ?? bible.promise?.title ?? null]
       );
     } catch (error) {
       console.error("Story layer from the approved Bible failed (the Bible itself is approved and saved):", error.message);
@@ -22013,6 +22020,7 @@ registerEventRoutes(app, db, requireRole);
 registerProductionRoutes(app, db, requireRole);
 registerDesignTaskRoutes(app, db, requireRole);
 registerPreparationRoutes(app, db, requireRole, { allowedOrigin: FRONTEND_URL });
+registerBlueprintSyncRoutes(app, db, requireRole);
 registerBlueprintRoutes(app, db, requireRole);
 registerPlanningRoutes(app, db, requireRole);
 registerStudioRoutes(app, db, requireRole);
@@ -22033,7 +22041,7 @@ const draftPipeline = {
       // plain http with no timeout: a judged stage can run for minutes
       call: (method, path, body) => new Promise((resolve, reject) => {
         const payload = body === undefined ? null : JSON.stringify(body);
-        const request = http.request({ host: "127.0.0.1", port: PORT, path, method, headers: { "Content-Type": "application/json", Cookie: `${SESSION_COOKIE}=${token}`, ...(payload ? { "Content-Length": Buffer.byteLength(payload) } : {}) } }, (response) => {
+        const request = http.request({ host: "127.0.0.1", port: PORT, path, method, headers: { "Content-Type": "application/json", Cookie: `${SESSION_COOKIE}=${token}`, ...internalCalls.headers("draft_agent"), ...(payload ? { "Content-Length": Buffer.byteLength(payload) } : {}) } }, (response) => {
           let text = "";
           response.on("data", (chunk) => { text += chunk; });
           response.on("end", () => { let json = null; try { json = JSON.parse(text); } catch { /* not JSON */ } resolve({ status: response.statusCode, json }); });

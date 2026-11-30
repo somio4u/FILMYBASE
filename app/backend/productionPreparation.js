@@ -12,12 +12,13 @@
 //     (scene identity is still positional, so silently re-mapping scenes could attach old work to the wrong scene);
 //   * existing scenes, shots, assets and generated media are never deleted, overwritten or remapped here;
 //   * errors shown or stored are sanitised: no credentials, tokens, connection strings or raw provider text.
-import { describeStageApprovals, approvalEntry, legacyStageEntries, screenplayContentIdentity } from "./stageApprovals.js";
+import { describeStageApprovals, approvalEntry, evaluateScreenplayApproval, legacyStageEntries, screenplayContentIdentity } from "./stageApprovals.js";
 import { ensureDraftBlueprint, latestBlueprint, onScreenplayApproved, registerScreenplayVersion } from "./blueprint.js";
 import { previewScreenplayScenes } from "./screenplayAnalysis.js";
 
 const httpError = (message, status = 400, code = null) => Object.assign(new Error(message), { status, code });
 const LOCK_KEY = 7117; // advisory-lock namespace for "prepare production" (the project id is the second key)
+export const PREPARATION_LOCK_KEY = LOCK_KEY; // the same lock serialises the guarded re-read (blueprintSyncGuard.js)
 
 // ---------------------------------------------------------------------------
 // Sanitising
@@ -48,6 +49,15 @@ export async function recordPlanningOutcome(db, projectId, { ok, status, message
       [projectId, actorUserId, action, JSON.stringify({ status, trigger, message: message ? sanitizeError(message) : null, ...detail })]
     );
   } catch { /* recording the outcome must never break the action itself */ }
+}
+
+// A safe audit row: codes and counts only. The detail is sanitised and size-limited; screenplay text, credentials and provider responses never go in.
+export async function recordAudit(db, projectId, action, detail = {}, actorUserId = null) {
+  const clean = JSON.parse(JSON.stringify(detail, (key, value) => (typeof value === "string" ? sanitizeError(value) : value)));
+  const text = JSON.stringify(clean);
+  try {
+    await db.query("INSERT INTO production_audit_events (project_id, actor_user_id, action, entity, detail) VALUES ($1,$2,$3,'approval_and_sync',$4)", [projectId, actorUserId, action, text.length <= 4000 ? text : JSON.stringify({ truncated: true })]);
+  } catch { /* an audit failure must never break the action */ }
 }
 
 async function latestPlanning(db, projectId) {
@@ -111,8 +121,9 @@ async function loadProject(db, projectId) {
 
 export async function getPreparationStatus(db, projectId) {
   const row = await loadProject(db, projectId);
-  const { stageApprovals, contentIdentity } = describeStageApprovals(row);
-  const approval = stageApprovals.screenplay;
+  const { contentIdentity } = describeStageApprovals(row);
+  const evaluated = evaluateScreenplayApproval(row);
+  const { satisfies, reason: approvalReason, ...approval } = evaluated;
   const counts = await liveCounts(db, row.id);
   const version = (await db.query("SELECT max(version) AS v FROM production_screenplay_versions WHERE project_id = $1", [row.id])).rows[0].v ?? null;
   const blueprint = await latestBlueprint(db, row.id);
@@ -138,12 +149,12 @@ export async function getPreparationStatus(db, projectId) {
 
   const planningRaw = await latestPlanning(db, row.id);
   const planning = readiness === "prepared" ? { ...planningRaw, status: "ok" } : planningRaw;
-  const approved = approval.state === "recorded";
+  const approved = satisfies.production;
 
   let action = null;
   let blockedReason = null;
   if (!approved) {
-    blockedReason = NEEDS_APPROVAL[approval.state] ?? NEEDS_APPROVAL.not_started;
+    blockedReason = approval.state === "recorded" ? approvalReason : (NEEDS_APPROVAL[approval.state] ?? NEEDS_APPROVAL.not_started);
     if (approval.state === "inferred" || approval.state === "stale") action = "confirm_approval";
   } else if (readiness === "conflict") { action = "review_conflict"; blockedReason = MESSAGES.conflict; }
   else if (readiness === "blocked") blockedReason = MESSAGES.blocked;
@@ -151,7 +162,7 @@ export async function getPreparationStatus(db, projectId) {
   const canPrepare = approved && (readiness === "not_prepared" || readiness === "partial");
 
   return {
-    projectId: row.id, approval, readiness, canPrepare, action, blockedReason,
+    projectId: row.id, approval, approved, readiness, canPrepare, action, blockedReason,
     message: readiness === "prepared" ? `Production is prepared: ${counts.scenes} scene${counts.scenes === 1 ? "" : "s"}.` : MESSAGES[readiness],
     planning,
     production: { scenes: counts.scenes, scenesInLatest: counts.scenes, shots: counts.shots, screenplayVersion: version, blueprint: blueprint ? { version: blueprint.version, status: blueprint.status } : null },
@@ -166,7 +177,7 @@ export async function getPreparationStatus(db, projectId) {
 // ---------------------------------------------------------------------------
 export async function prepareProduction(db, projectId, { actorUserId = null, deps = {}, trigger = "prepare" } = {}) {
   const first = await getPreparationStatus(db, projectId); // 400/404 for a bad project
-  if (first.approval.state !== "recorded") return blocked(first);
+  if (!first.approved) return blocked(first);
 
   const client = await db.connect();
   let locked = false;
@@ -176,7 +187,7 @@ export async function prepareProduction(db, projectId, { actorUserId = null, dep
     await client.query("SELECT pg_advisory_lock($1, $2)", [LOCK_KEY, first.projectId]);
     locked = true;
     const st = await getPreparationStatus(db, projectId);
-    if (st.approval.state !== "recorded") return blocked(st);
+    if (!st.approved) return blocked(st);
     const id = st.projectId;
 
     if (st.readiness === "prepared") return { ok: true, status: "already_prepared", message: st.message, ...pick(st) };
@@ -253,6 +264,11 @@ export async function confirmScreenplayApproval(db, projectId, { user = null } =
       "UPDATE ai_movie_projects SET stage_status = COALESCE(stage_status, '{}'::jsonb) || $1::jsonb, updated_at = now() WHERE id = $2",
       [JSON.stringify({ ...legacy, screenplay: entry }), row.id]
     );
+    // audited in the same transaction: ids, states and the kind of approval only (no screenplay text)
+    await client.query(
+      "INSERT INTO production_audit_events (project_id, actor_user_id, action, entity, detail) VALUES ($1,$2,'screenplay_approval_confirmed','approval_and_sync',$3)",
+      [row.id, user?.id ?? null, JSON.stringify({ previousState: state, via: "confirmation", screenplayVersion: version, placeholdersWritten: Object.keys(legacy) })]
+    );
     await client.query("COMMIT");
     return { changed: true, approval: describeStageApprovals({ stage_status: { screenplay: entry }, backfill: row.backfill }).stageApprovals.screenplay };
   } catch (error) {
@@ -290,6 +306,8 @@ export function registerPreparationRoutes(app, db, requireRole, { allowedOrigin 
     res.status(code).json(result.ok ? result : { ...result, error: result.message });
   }));
   app.post("/api/production/:projectId/confirm-approval", sameSiteOnly, admin, wrap(async (req, res) => {
+    // Confirming an approval is a person's act. This server's own workers (Auto Production, the Auto Screenplay Agent) may never do it for them.
+    if (req.internalCall) { res.status(403).json({ error: "Only a person can confirm an approval." }); return; }
     res.json(await confirmScreenplayApproval(db, req.params.projectId, { user: req.user }));
   }));
 }

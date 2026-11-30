@@ -9371,6 +9371,8 @@ function App() {
   // only once the layer before them is approved. Shape matches the
   // backend: { story: {status, feedback}, synopsis: {...}, ... }.
   const [aiMovieStageStatus, setAiMovieStageStatus] = useState({})
+  // who/what approved each stage, in plain words (from the server): recorded, assumed (old project), by an automatic worker, imported, copied, ...
+  const [aiMovieStageApprovals, setAiMovieStageApprovals] = useState({})
   const [isGeneratingAiMovieStage, setIsGeneratingAiMovieStage] = useState(false)
   const [isApprovingAiMovieStage, setIsApprovingAiMovieStage] = useState(false)
   const [showAiMovieStageFeedbackForm, setShowAiMovieStageFeedbackForm] = useState(false)
@@ -10106,7 +10108,7 @@ function App() {
         setAiMovieBackfillResult(data.backfill)
         // Saved silently alongside the project — never rendered here.
         setAiMovieAssets(data.assets)
-        setAiMovieStageStatus(data.stageStatus ?? {})
+        setAiMovieStageStatus(data.stageStatus ?? {}); setAiMovieStageApprovals(data.stageApprovals ?? {})
         if (data.backfill?.story?.title) setAiMovieProjectTitle(data.backfill.story.title.en)
       }
     } catch {
@@ -10131,7 +10133,7 @@ function App() {
     setAiMovieReferenceFileList([])
     setAiMovieReferenceText('')
     setAiMovieReferenceError(null)
-    setAiMovieStageStatus({})
+    setAiMovieStageStatus({}); setAiMovieStageApprovals({})
     setShowAiMovieStageFeedbackForm(false)
     setAiMovieStageFeedbackText('')
     setAiMovieStageError(null)
@@ -10256,7 +10258,7 @@ function App() {
       setAiMovieScreenplayOnly(Boolean(data.screenplayOnly))
       setAiMovieBackfillError(null)
       setAiMovieBackfillNote(null)
-      setAiMovieStageStatus(data.stageStatus ?? {})
+      setAiMovieStageStatus(data.stageStatus ?? {}); setAiMovieStageApprovals(data.stageApprovals ?? {})
       setShowAiMovieStageFeedbackForm(false)
       setAiMovieStageFeedbackText('')
       setAiMovieStageError(null)
@@ -10397,7 +10399,7 @@ function App() {
         setAiMovieBackfillError(null)
         setAiMovieBackfillNote(null)
         setAiMovieAssets(data.assets)
-        setAiMovieStageStatus(data.stageStatus ?? {})
+        setAiMovieStageStatus(data.stageStatus ?? {}); setAiMovieStageApprovals(data.stageApprovals ?? {})
         if (data.backfill?.story?.title) setAiMovieProjectTitle(data.backfill.story.title.en)
       }
     } catch {
@@ -10576,6 +10578,7 @@ function App() {
         setAiMovieStageError(data.error || t.genericError)
       } else {
         setAiMovieStageStatus((prev) => ({ ...prev, [stageKey]: { status: 'approved', feedback: null } }))
+        setAiMovieStageApprovals((prev) => ({ ...prev, [stageKey]: { state: 'recorded', label: 'Approved just now' } }))
         if (data.assets) setAiMovieAssets(data.assets)
         // Move on to the next stage, the way the long column used to.
         setAiMovieFocusedStage(null)
@@ -10599,7 +10602,7 @@ function App() {
       if (!response.ok) return
 
       setAiMovieBackfillResult((prev) => ({ ...(prev ?? {}), screenplayBeats: data.backfill?.screenplayBeats ?? [] }))
-      setAiMovieStageStatus(data.stageStatus ?? {})
+      setAiMovieStageStatus(data.stageStatus ?? {}); setAiMovieStageApprovals(data.stageApprovals ?? {})
 
       const beats = data.backfill?.screenplayBeats ?? []
       const currentIndex = beats.findIndex((b) => b.status !== 'approved')
@@ -10633,7 +10636,7 @@ function App() {
       const data = await response.json()
       if (!response.ok) return
       setAiMovieBackfillResult((prev) => ({ ...(prev ?? {}), screenplayBeats: data.backfill?.screenplayBeats ?? [], removedScenes: data.backfill?.removedScenes ?? [] }))
-      setAiMovieStageStatus(data.stageStatus ?? {})
+      setAiMovieStageStatus(data.stageStatus ?? {}); setAiMovieStageApprovals(data.stageApprovals ?? {})
     } catch {
       // the next refresh tries again
     }
@@ -14544,7 +14547,7 @@ function App() {
                         className={`stage-progress-item stage-${dotStatus}${aiMovieView === 'editor' && shownAiMovieStage() === stageKey ? ' is-shown' : ''}`}
                         onClick={() => handleAiMovieStageClick(stageKey)}
                         aria-current={aiMovieView === 'editor' && shownAiMovieStage() === stageKey ? 'page' : undefined}
-                        title={entry?.inferred ? 'Treated as approved because this is an older project; the approval was never formally recorded.' : undefined}
+                        title={aiMovieStageApprovals[stageKey]?.label ?? (entry?.inferred ? 'Treated as approved because this is an older project; the approval was never formally recorded.' : undefined)}
                       >
                         <span className="stage-progress-dot" />
                         {label}
@@ -14766,7 +14769,7 @@ function App() {
                             onClick={() => toggleAiMovieStageExpanded(stageKey, collapsed)}
                           >
                             <h3>{stageLabel}</h3>
-                            {isApproved && <span className="approved-badge">{t.approvedBadge}</span>}
+                            {isApproved && <span className="approved-badge" title={aiMovieStageApprovals[stageKey]?.label}>{t.approvedBadge}</span>}{isApproved && aiMovieStageApprovals[stageKey]?.label && <span className="dossier-fine-print" style={{ marginLeft: 8 }}>{aiMovieStageApprovals[stageKey].label}</span>}
                             <span className="collapsible-caret">{collapsed ? '▸' : '▾'}</span>
                           </button>
 
@@ -14918,7 +14921,7 @@ function App() {
                           onClick={() => toggleAiMovieStageExpanded('screenplay', collapsed)}
                         >
                           <h3>{t.aiMovieStageLabelScreenplay}</h3>
-                          {screenplayApproved && <span className="approved-badge">{t.approvedBadge}</span>}
+                          {screenplayApproved && <span className="approved-badge" title={aiMovieStageApprovals.screenplay?.label}>{t.approvedBadge}</span>}{screenplayApproved && aiMovieStageApprovals.screenplay?.label && <span className="dossier-fine-print" style={{ marginLeft: 8 }}>{aiMovieStageApprovals.screenplay.label}</span>}
                           <span className="collapsible-caret">{collapsed ? '▸' : '▾'}</span>
                         </button>
 

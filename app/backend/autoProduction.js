@@ -15,6 +15,8 @@
 // The money limit applies to every paid step (it stops cleanly). The phases talk to the app only through
 // `api(method, path, body)` and `listScenes`, so each can be tested with a scripted `api`.
 
+import { PREPARE_READY_MESSAGE } from "./autoProductionState.js";
+
 const sleepReal = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 export const PHASE_STEPS = {
@@ -22,6 +24,14 @@ export const PHASE_STEPS = {
   shots: ["Reading the locked screenplay", "Analyzing the screenplay: characters, environments, properties and how they look", "Cinematic Director: directions for every scene", "Approving the directions", "Cutting scenes into shots"],
   finish: ["Planning the prompts", "Checking and approving the Production Blueprint"],
 };
+
+// The guarded re-read (blueprint/sync) refuses to touch work that depends on the old screenplay. That is for the DIRECTOR to resolve: stop once, say
+// so plainly, and never retry by ourselves.
+const syncRefusal = (sync) => (sync.status === 409 && ["sync_conflict", "approval_required"].includes(sync.data?.code) ? sync.data : null);
+const refusalStop = (stop, refusal) => stop("needs_attention", refusal.code === "approval_required"
+  ? `Adu stopped: the screenplay is not approved in a way production can rely on. ${refusal.error ?? ""} Nothing was changed. Confirm the screenplay approval on the Production page, then run again.`
+  : `Adu stopped: ${refusal.error ?? "Production already holds work that no longer matches the screenplay."} Nothing was changed. Open the Production page to see what is affected; this needs your decision.`,
+  { next: refusal.code === "approval_required" ? "confirm_approval" : "review_sync_conflict" });
 
 function helpers({ phase, setJob, isCancelled = async () => false }) {
   const steps = PHASE_STEPS[phase];
@@ -39,8 +49,10 @@ export async function runPrepare({ projectId, api, setJob }) {
   const { step, stop } = helpers({ phase: "prepare", setJob });
   await step(0);
   const sync = await api("POST", `/api/production/${projectId}/blueprint/sync`, {});
+  const refusal = syncRefusal(sync);
+  if (refusal) return refusalStop(stop, refusal);
   if (!sync.ok || sync.data?.analyzed === false) return stop("failed", `Adu could not read the screenplay into production: ${sync.data?.reason ?? sync.data?.error ?? "unknown problem"}`);
-  return stop("waiting_for_you", "The characters, environments and properties are ready. Next, open the Storyboard Designer and press “Create shot division from screenplay”.", { next: "create_shots" });
+  return stop("waiting_for_you", PREPARE_READY_MESSAGE, { next: "create_shots" });
 }
 
 // PHASE 2
@@ -51,6 +63,8 @@ export async function runShotDivision({ projectId, api, listScenes, setJob, isCa
 
   await step(0);
   const sync = await api("POST", `${production}/blueprint/sync`, {});
+  const refusal = syncRefusal(sync);
+  if (refusal) return refusalStop(stop, refusal);
   if (!sync.ok || sync.data?.analyzed === false) return stop("failed", `Adu could not read the screenplay into production: ${sync.data?.reason ?? sync.data?.error ?? "unknown problem"}`);
 
   let stopped = await cancelled("before analyzing the screenplay");

@@ -3,6 +3,7 @@
 //                  PDF uses (screenplayProject.js), so every Movie function (acts, scene list, schedule, doctors, Buddy…) works on it like on any Movie project.
 //   Movie     ->  AI Movie: the written scenes become the AI Movie screenplay (grouped into four beats by running time), with the story, characters and title.
 // The new project is a separate copy; the one it came from stays exactly as it is.
+import { approvalEntry, screenplayContentIdentity } from "./stageApprovals.js";
 import { buildScreenplayProject, saveScreenplayProject } from "./screenplayProject.js";
 import { assignScenesToBeats } from "./screenplayTextParser.js";
 import { createProjectLink } from "./projectLinks.js";
@@ -146,7 +147,7 @@ export async function filmToAiMovie(db, conceptId, { actorUserId = null, link = 
   const left = backfill.scenesLeftOut; delete backfill.scenesLeftOut;
   const id = (await db.query(
     "INSERT INTO ai_movie_projects (title, pasted_text, detected_stage, backfill, stage_status, created_by) VALUES ($1, $2, 'screenplay', $3, $4, $5) RETURNING id",
-    [title, String(concept.concept_text ?? "").slice(0, 4000), JSON.stringify(backfill), JSON.stringify({ screenplay: { status: "approved", feedback: null } }), actorUserId])).rows[0].id;
+    [title, String(concept.concept_text ?? "").slice(0, 4000), JSON.stringify(backfill), JSON.stringify({ screenplay: approvalEntry({ provenance: { kind: "system", source: "convert" }, contentIdentity: screenplayContentIdentity(backfill) }) }), actorUserId])).rows[0].id;
   if (link) await createProjectLink(db, { filmConceptId: conceptId, aiMovieId: id, language: "en" });
   return { module: "ai_movie", projectRef: id, title, scenes: backfill.screenplayBeats.reduce((n, b) => n + b.scenes.length, 0), scenesLeftOut: left, linked: Boolean(link) };
 }

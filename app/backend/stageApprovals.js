@@ -29,33 +29,72 @@ export function screenplayContentIdentity(backfill) {
   return crypto.createHash("sha256").update(stable(scenes)).digest("hex").slice(0, 32);
 }
 
-// The entry written into stage_status.<stage> when a person approves. Fields that are not known are left OUT (never invented).
-export function approvalEntry({ user = null, screenplayVersion = null, contentIdentity = null, via = "approve", now = new Date() } = {}) {
-  return {
-    status: "approved", feedback: null,
-    ...(user && user.id != null ? { approvedBy: { id: user.id, name: user.name ?? user.username ?? null } } : {}),
-    approvedAt: now.toISOString(),
-    ...(screenplayVersion != null ? { screenplayVersion } : {}),
-    ...(contentIdentity ? { contentIdentity } : {}),
-    via,
+// The entry written into stage_status.<stage>. Fields that are not known are left OUT (never invented). `status` stays "approved" so every
+// existing reader keeps working; everything else is additive.
+//   provenance.kind  "human" (default)  a person clicked/confirmed:        via "approve" | "confirmation", approvedBy {id,name}
+//                    "agent"            an AI worker acted FOR a person:   via "agent", initiator, onBehalfOf {id,name}  -- never approvedBy
+//                    "system"           the app set it itself:             via "system", source ("convert", "creation", ...)
+//                    "trusted_import"   an uploaded/imported final script: via "trusted_import", source
+export function approvalEntry({ user = null, provenance = null, screenplayVersion = null, contentIdentity = null, via = null, source = null, now = new Date() } = {}) {
+  const kind = provenance?.kind ?? "human";
+  const person = user && user.id != null ? { id: user.id, name: user.name ?? user.username ?? null } : null;
+  const base = {
+    status: "approved", feedback: null, approvedAt: now.toISOString(),
+    ...(screenplayVersion != null ? { screenplayVersion } : {}), ...(contentIdentity ? { contentIdentity } : {}),
   };
+  if (kind === "agent") return { ...base, via: "agent", initiator: provenance.initiator ?? null, ...(person ? { onBehalfOf: person } : {}) };
+  if (kind === "system") return { ...base, via: "system", ...((source ?? provenance.source) ? { source: source ?? provenance.source } : {}) };
+  if (kind === "trusted_import") return { ...base, via: "trusted_import", ...((source ?? provenance.source) ? { source: source ?? provenance.source } : {}) };
+  return { ...base, ...(person ? { approvedBy: person } : {}), via: via ?? "approve" };
+}
+
+const VIA_PROVENANCE = { approve: "human", confirmation: "confirmed_human", agent: "agent", system: "system", trusted_import: "trusted_import" };
+const INITIATOR_NAMES = { draft_agent: "the Auto Screenplay Agent", auto_production: "Auto Production" };
+const SOURCE_NAMES = { convert: "converted from a Movie", creation: "project creation", draft_from_screenplay: "draft made from an uploaded screenplay", seed: "built-in project", upload: "uploaded final screenplay", screenplay_import: "imported screenplay" };
+const day = (iso) => (iso ? ` on ${String(iso).slice(0, 10)}` : "");
+const nameOf = (person) => person?.name ?? "a signed-in user";
+
+// What KIND of approval record this is (never guessed: no `via` means an old record whose approver is unknown).
+function provenanceOfEntry(entry) {
+  if (entry.inherited) return "inherited";
+  if (entry.via === undefined || entry.via === null) return "legacy_recorded";
+  return VIA_PROVENANCE[entry.via] ?? "unknown";
+}
+function labelOf(provenance, entry) {
+  switch (provenance) {
+    case "human": return entry.approvedBy ? `Approved by ${nameOf(entry.approvedBy)}${day(entry.approvedAt)}` : `Approved${day(entry.approvedAt)} (approver not recorded)`;
+    case "confirmed_human": return `Confirmed by ${nameOf(entry.approvedBy)}${day(entry.approvedAt)}`;
+    case "agent": return `Approved by ${INITIATOR_NAMES[entry.initiator] ?? "an automatic worker"}${entry.onBehalfOf ? ` on behalf of ${nameOf(entry.onBehalfOf)}` : ""}${day(entry.approvedAt)}`;
+    case "system": return `Set by the system (${SOURCE_NAMES[entry.source] ?? entry.source ?? "automatic"})${day(entry.approvedAt)}`;
+    case "trusted_import": return `Imported as the final screenplay (${SOURCE_NAMES[entry.source] ?? entry.source ?? "import"})${day(entry.approvedAt)}`;
+    case "legacy_recorded": return "Approved before approvals were recorded (the approver is unknown)";
+    case "inherited": { const { inherited: _i, ...original } = entry; const inner = provenanceOfEntry(original); return `Copied from the original project. Originally: ${labelOf(inner, original)}`; }
+    default: return "Approved (a kind of record this version does not recognise)";
+  }
 }
 
 function classify(key, entry, currentIdentity) {
-  if (!entry) return { state: "not_started" };
+  if (!entry) return { state: "not_started", provenance: "none", label: "Not started." };
   const detail = {
     ...(entry.approvedBy ? { approvedBy: entry.approvedBy } : {}), ...(entry.approvedAt ? { approvedAt: entry.approvedAt } : {}),
+    ...(entry.onBehalfOf ? { onBehalfOf: entry.onBehalfOf } : {}), ...(entry.initiator ? { initiator: entry.initiator } : {}),
     ...(entry.screenplayVersion != null ? { screenplayVersion: entry.screenplayVersion } : {}), ...(entry.via ? { via: entry.via } : {}),
+    ...(entry.source ? { source: entry.source } : {}),
     ...(entry.inherited ? { inherited: true, inheritedFrom: entry.inheritedFrom ?? null } : {}),
   };
   if (entry.status === "approved") {
-    if (entry.via === LEGACY_VIA) return { state: "inferred" }; // written only to keep an old project looking the way it always did
-    if (key === "screenplay" && entry.contentIdentity && currentIdentity && entry.contentIdentity !== currentIdentity) return { state: "stale", ...detail };
-    return { state: "recorded", ...detail };
+    if (entry.via === LEGACY_VIA) return { state: "inferred", provenance: "inferred", label: "Assumed approved: an older project that never recorded an approval." };
+    const provenance = provenanceOfEntry(entry);
+    const original = entry.inherited ? provenanceOfEntry({ ...entry, inherited: false }) : null;
+    const label = labelOf(provenance, entry);
+    if (key === "screenplay" && entry.contentIdentity && currentIdentity && entry.contentIdentity !== currentIdentity) {
+      return { state: "stale", provenance, ...(original ? { originalProvenance: original } : {}), label: `Changed since it was approved. Earlier: ${label}`, ...detail };
+    }
+    return { state: "recorded", provenance, ...(original ? { originalProvenance: original } : {}), label, ...detail };
   }
-  if (entry.status === "pending") return entry.feedback ? { state: "rejected", feedback: entry.feedback } : { state: "pending" };
-  if (entry.status === "error") return { state: "error", feedback: entry.feedback ?? null };
-  return { state: "not_started" };
+  if (entry.status === "pending") return entry.feedback ? { state: "rejected", provenance: "none", label: "Changes were requested.", feedback: entry.feedback } : { state: "pending", provenance: "none", label: "Waiting for approval." };
+  if (entry.status === "error") return { state: "error", provenance: "none", label: "The last attempt reported an error.", feedback: entry.feedback ?? null };
+  return { state: "not_started", provenance: "none", label: "Not started." };
 }
 
 // Marker for entries the app wrote only to preserve how an old project looked (see legacyStageEntries). They are never real approvals.
@@ -89,12 +128,49 @@ export function describeStageApprovals(row) {
   } else {
     // A project saved before the review chain existed: everything already in its backfill has always counted as approved on screen.
     stageStatus = Object.fromEntries(Object.keys(backfill).map((key) => [key, { status: "approved", feedback: null, inferred: true }]));
-    for (const key of STAGE_KEYS) stageApprovals[key] = key in backfill ? { state: "inferred" } : { state: "not_started" };
+    for (const key of STAGE_KEYS) stageApprovals[key] = key in backfill ? { state: "inferred", provenance: "inferred", label: "Assumed approved: an older project that never recorded an approval." } : { state: "not_started", provenance: "none", label: "Not started." };
   }
   if (!recordedStatus.screenplay && stageApprovals.screenplay.state === "not_started") {
     const beats = Array.isArray(backfill?.screenplayBeats) ? backfill.screenplayBeats : [];
-    if (screenplayLooksApprovedByHand(backfill)) stageApprovals.screenplay = { state: "inferred" };
-    else if (beats.length > 0) stageApprovals.screenplay = { state: "pending" };
+    if (screenplayLooksApprovedByHand(backfill)) stageApprovals.screenplay = { state: "inferred", provenance: "inferred", label: "Assumed approved: an older project that never recorded an approval." };
+    else if (beats.length > 0) stageApprovals.screenplay = { state: "pending", provenance: "none", label: "Waiting for approval." };
   }
   return { stageStatus, stageApprovals, contentIdentity: currentIdentity };
 }
+
+const REASONS = {
+  inferred: "This screenplay is only ASSUMED approved (an older project that never recorded an approval).",
+  stale: "The screenplay changed after it was approved.",
+  pending: "The screenplay is not approved yet.",
+  rejected: "Changes were requested, so the screenplay is not approved.",
+  error: "The screenplay stage reported an error, so it is not approved.",
+  not_started: "There is no approved screenplay yet.",
+};
+const AUTHORISING = ["human", "confirmed_human", "agent", "system", "trusted_import", "legacy_recorded"];
+
+// ONE place that decides what an approval may authorise. `satisfies`:
+//   legacyGuards     what the existing, non-destructive guards have always accepted (stage_status.screenplay.status === "approved"); kept as is so
+//                    nothing that works today stops working
+//   production       reading the screenplay into Production (prepare)
+//   destructiveSync  re-reading it over existing production data
+// The last two need a RECORDED approval (not inferred, pending, rejected or stale) of a kind this version recognises.
+export function evaluateScreenplayApproval(row) {
+  const approval = describeStageApprovals(row).stageApprovals.screenplay;
+  const underlying = approval.provenance === "inherited" ? approval.originalProvenance : approval.provenance;
+  const authorised = approval.state === "recorded" && AUTHORISING.includes(underlying);
+  const reason = authorised ? null : approval.state === "recorded" ? "The approval record is of a kind this version does not recognise, so it cannot authorise production work." : (REASONS[approval.state] ?? REASONS.not_started);
+  return { ...approval, satisfies: { legacyGuards: row?.stage_status?.screenplay?.status === "approved", production: authorised, destructiveSync: authorised }, reason };
+}
+
+// The stage record to store when `entries` are written. An OLD project with an EMPTY record looks "approved everywhere" only because the record is empty:
+// the first write must keep the other stages looking that way (as inferred placeholders), or recording one stage would silently ask for a re-review.
+// Returns [valueIfTheRecordIsEmpty, valueToMergeIfItIsNot]; apply both in ONE statement (see stageWriteSql) so there is no race.
+export function stageWriteValues(backfill, entries) {
+  return [{ ...legacyStageEntries(backfill), ...entries }, entries];
+}
+export const stageWriteSql = "CASE WHEN stage_status = '{}'::jsonb THEN $1::jsonb ELSE stage_status || $2::jsonb END";
+// Pure version (for tests and for callers that already hold the record)
+export function stageWrite(existing, backfill, entries) {
+  return Object.keys(existing ?? {}).length === 0 ? { ...legacyStageEntries(backfill), ...entries } : { ...existing, ...entries };
+}
+

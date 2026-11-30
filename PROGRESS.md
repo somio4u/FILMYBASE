@@ -2895,3 +2895,6 @@ Plain version: every project is now a set of **drafts**. Opening a project shows
 - **Problem (owner):** clicking Akhada went straight to the screenplay, so he could not reach the Drafts screen (where the "Make a Movie / AI Movie project from this" and Link buttons are). Cause: the Drafts screen has a setting "open the last draft directly" (kept in the browser), and when it is on, a project click skips the Drafts screen; no other button led to it.
 - **Fix:** a small **📂** button ("Drafts of this project") beside every project: AI Movie project cards, the Movie list in the left menu, and the All-projects board. It always opens that project's Drafts screen. The setting itself is unchanged.
 - Frontend only (build passes); not deployed yet.
+
+## 2026-11-30 — A shareable description of the AI post-production module
+- Wrote `docs/AI-POST-PRODUCTION-WORKFLOW.md`: the whole screenplay → shots → prompts → pictures / voices / video → timeline → exported-video workflow, every agent and maker, how prompts are made, cost and safety controls, data model, gaps and risks, and questions for a reviewing module. Made from a read-only code review (FACT vs OBSERVATION marked). No code changed.

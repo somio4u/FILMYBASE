@@ -1,0 +1,2356 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://filmybase.invalid/schemas/production-bridge/1.0.0-draft/blueprint.schema.json",
+  "title": "FilmyBase Production Blueprint Snapshot",
+  "description": "DRAFT 1.0.0-draft — pending director approval. One immutable, internally consistent snapshot of a FilmyBase AI Movie project prepared for CineFlow AI. Only information that actually exists in FilmyBase is exported; anything unavailable is null or omitted and listed in `missingData`. Display codes (SC001, SH003, D012, CHAR001 …) are project-scoped labels and are NOT stable identities: use `uid`. Durations marked isEstimate are estimates (FilmyBase text heuristics), never measurements. Dialogue text is never translated by FilmyBase; Unicode (Odia, Hindi, English) is preserved as written (UTF-8, NFC not enforced). DRAFT - conditionally approved; corrections in 18_DIRECTOR_DECISIONS.md. Not frozen.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "exportId",
+    "sourceApplication",
+    "sourceProjectId",
+    "projectCode",
+    "projectTitle",
+    "exportedAt",
+    "screenplayVersion",
+    "screenplayFingerprint",
+    "blueprintVersion",
+    "blueprintFingerprint",
+    "projectSettings",
+    "storyBible",
+    "screenplay",
+    "characters",
+    "costumes",
+    "props",
+    "environments",
+    "scenes",
+    "dialogue",
+    "preliminaryShots",
+    "cinematicDirections",
+    "assetRelationships",
+    "continuityHints",
+    "existingReferences",
+    "approvals",
+    "productionIssues",
+    "capabilities",
+    "revisionMetadata",
+    "missingData"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "type": "string",
+      "pattern": "^1\\.\\d+\\.\\d+(-[0-9A-Za-z.-]+)?$",
+      "description": "Contract version. Major 1 only."
+    },
+    "exportId": {
+      "$ref": "#/$defs/uuid",
+      "description": "Unique id of this published snapshot. Re-publishing identical content returns the same id."
+    },
+    "sourceApplication": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "bridgeVersion"
+      ],
+      "properties": {
+        "name": {
+          "const": "FilmyBase"
+        },
+        "bridgeVersion": {
+          "type": "string"
+        },
+        "buildCommit": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "instanceId": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Opaque id of the FilmyBase deployment; not a URL."
+        }
+      }
+    },
+    "sourceProjectId": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "uid"
+      ],
+      "properties": {
+        "id": {
+          "type": "integer",
+          "description": "ai_movie_projects.id (numeric, database-scoped; may repeat across deployments/restores)."
+        },
+        "uid": {
+          "$ref": "#/$defs/uuid",
+          "description": "Immutable project uid. Use this as the cross-system key."
+        }
+      }
+    },
+    "projectCode": {
+      "type": "string",
+      "pattern": "^[A-Z0-9]{2,12}$",
+      "description": "Short human code used in package file names."
+    },
+    "projectTitle": {
+      "type": "string"
+    },
+    "exportedAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "screenplayVersion": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 1,
+      "description": "production_screenplay_versions.version at export. Null if no version row exists."
+    },
+    "screenplayFingerprint": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "additionalProperties": false,
+      "required": [
+        "algorithm",
+        "value"
+      ],
+      "properties": {
+        "algorithm": {
+          "type": "string"
+        },
+        "value": {
+          "type": "string"
+        }
+      },
+      "description": "FilmyBase's existing fingerprint (sha256 hex, first 32 chars, over `source_key:content_hash` of in-latest scenes). NOTE: it excludes Hindi text and parentheticals and is positional; use blueprintFingerprint for change detection."
+    },
+    "blueprintVersion": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 1,
+      "description": "production_blueprints.version if one exists; null in Professional mode where no Express blueprint is approved."
+    },
+    "blueprintFingerprint": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "algorithm",
+        "value"
+      ],
+      "properties": {
+        "algorithm": {
+          "const": "sha256-canonical-json-v1",
+          "description": "SHA-256 (hex, 64 chars) of this document in canonical form: keys sorted, no insignificant whitespace, UTF-8, with `exportId`, `exportedAt`, `revisionMetadata` and `blueprintFingerprint` itself removed."
+        },
+        "value": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        }
+      }
+    },
+    "projectSettings": {
+      "$ref": "#/$defs/projectSettings"
+    },
+    "storyBible": {
+      "$ref": "#/$defs/storyBible"
+    },
+    "screenplay": {
+      "$ref": "#/$defs/screenplay"
+    },
+    "characters": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/character"
+      }
+    },
+    "costumes": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/costume"
+      },
+      "description": "FilmyBase has no costume entity; these are derived from character.costumes[] (name+description). Empty if none."
+    },
+    "props": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/prop"
+      }
+    },
+    "environments": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/environment"
+      }
+    },
+    "otherAssets": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/otherAsset"
+      },
+      "description": "kind='other' assets (letters, vehicles, creatures, VFX, songs)."
+    },
+    "scenes": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/scene"
+      }
+    },
+    "dialogue": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/dialogueLine"
+      }
+    },
+    "preliminaryShots": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/shot"
+      }
+    },
+    "cinematicDirections": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/cinematicDirection"
+      }
+    },
+    "assetRelationships": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/relationship"
+      }
+    },
+    "continuityHints": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/continuityHint"
+      }
+    },
+    "existingReferences": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/reference"
+      }
+    },
+    "approvals": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/approval"
+      }
+    },
+    "productionIssues": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/issue"
+      }
+    },
+    "capabilities": {
+      "$ref": "#/$defs/capabilities"
+    },
+    "revisionMetadata": {
+      "$ref": "#/$defs/revisionMetadata"
+    },
+    "missingData": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/missing"
+      },
+      "description": "Everything an importer might expect but FilmyBase does not have, with the reason. Never omit a known gap."
+    }
+  },
+  "$defs": {
+    "uuid": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+    },
+    "sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "localized": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "en": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "hi": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "or": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Odia. FilmyBase's production tables have no Odia column; this is filled only from ai_movie_screenplay_translations (see languageNote)."
+        }
+      },
+      "description": "Text exactly as stored. A key is null/absent when that language does not exist; never machine-translated by the exporter."
+    },
+    "estimateDuration": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "additionalProperties": false,
+      "required": [
+        "ms",
+        "isEstimate",
+        "method"
+      ],
+      "properties": {
+        "ms": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "isEstimate": {
+          "const": true
+        },
+        "method": {
+          "enum": [
+            "chars_65ms_min700",
+            "words_div_2_5",
+            "shot_duration_sec",
+            "scene_estimated_minutes",
+            "unknown"
+          ]
+        }
+      }
+    },
+    "measuredDuration": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "additionalProperties": false,
+      "required": [
+        "ms",
+        "isEstimate"
+      ],
+      "properties": {
+        "ms": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "isEstimate": {
+          "const": false
+        }
+      }
+    },
+    "identity": {
+      "type": "object",
+      "required": [
+        "uid",
+        "code",
+        "sourceId"
+      ],
+      "properties": {
+        "uid": {
+          "$ref": "#/$defs/uuid",
+          "description": "Permanent entity identity (UUID). Never reused for unrelated content. DRAFT: uid assignment and reconciliation rules are defined in 11 and implemented in roadmap Phase 4."
+        },
+        "code": {
+          "type": "string",
+          "description": "Display code, project-scoped, NOT a stable identity."
+        },
+        "sourceId": {
+          "type": "integer",
+          "description": "FilmyBase numeric primary key; informational only."
+        },
+        "contentHash": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "FilmyBase's own hash where one exists (scene content_hash, dialogue text_hash)."
+        },
+        "revision": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "description": "Content revision counter of this entity (separate from identity, order and display code)."
+        },
+        "contentFingerprint": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "additionalProperties": false,
+          "required": [
+            "algorithm",
+            "value"
+          ],
+          "description": "Versioned multilingual content fingerprint (see 11 Appendix A). Does NOT replace legacy contentHash.",
+          "properties": {
+            "algorithm": {
+              "type": "string",
+              "examples": [
+                "fb-content-v2"
+              ]
+            },
+            "value": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$"
+            }
+          }
+        },
+        "lineage": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "additionalProperties": false,
+          "required": [
+            "origin"
+          ],
+          "description": "How this identity came to exist. Scene insert/delete/move/rename must never silently transfer an identity to unrelated content.",
+          "properties": {
+            "origin": {
+              "enum": [
+                "created",
+                "split_from",
+                "merged_from",
+                "moved",
+                "renamed",
+                "imported",
+                "unknown"
+              ]
+            },
+            "predecessorUids": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/uuid"
+              }
+            },
+            "reconciliation": {
+              "type": [
+                "object",
+                "null"
+              ],
+              "additionalProperties": false,
+              "required": [
+                "status"
+              ],
+              "properties": {
+                "status": {
+                  "enum": [
+                    "exact",
+                    "director_confirmed",
+                    "ambiguous_pending",
+                    "new"
+                  ]
+                },
+                "confirmedBy": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "confirmedAt": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "date-time"
+                }
+              }
+            }
+          }
+        }
+      },
+      "description": "Separates: permanent identity (uid), display code (code), source database id (sourceId), content revision (revision), content hashes, and lineage. Screenplay order is a separate field on scenes/dialogue (order), never part of identity."
+    },
+    "stateOfApproval": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "additionalProperties": false,
+      "required": [
+        "status",
+        "recordedInSource"
+      ],
+      "properties": {
+        "status": {
+          "type": "string"
+        },
+        "recordedInSource": {
+          "type": "boolean",
+          "description": "False when FilmyBase stores a status but no person/time (e.g. stage_status, shot_status)."
+        },
+        "by": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Display name only; never a credential or email."
+        },
+        "at": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date-time"
+        }
+      }
+    },
+    "projectSettings": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "productionMode": {
+          "enum": [
+            "express",
+            "professional"
+          ]
+        },
+        "visualStyle": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "stylePromptText": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "aspectRatio": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^[0-9]+(\\.[0-9]+)?:[0-9]+(\\.[0-9]+)?$",
+          "description": "Any width:height ratio. Examples: 16:9, 9:16, 1:1, 4:3, 3:4, 2.39:1, 1.85:1, 2.00:1, or a custom value such as 21:9 or 5:4. Preset names are NOT enforced here; CineFlow is not limited by Gemini/Veo ratios."
+        },
+        "castOriginRule": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "FilmyBase's 'Indian by default' rule value ('indian'|'none'|…). A FilmyBase prompt policy, not a casting decision."
+        },
+        "dialogueLanguages": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "en",
+              "hi",
+              "or"
+            ]
+          }
+        },
+        "voiceAssignments": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "speaker name → Gemini prebuilt voice name. Gemini-specific hint only."
+        },
+        "runtimeMinutes": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "format": {
+          "enum": [
+            "film",
+            "series",
+            "vertical",
+            null
+          ]
+        },
+        "resolutions": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "additionalProperties": false,
+          "description": "Source, generation and delivery resolution are distinct. FilmyBase currently stores none of them (its pipeline records only an aspect ratio) so exports normally carry nulls and list them in missingData.",
+          "properties": {
+            "source": {
+              "type": [
+                "object",
+                "null"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "width": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "height": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "note": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              }
+            },
+            "generation": {
+              "type": [
+                "object",
+                "null"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "width": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "height": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "note": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              }
+            },
+            "delivery": {
+              "type": [
+                "object",
+                "null"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "width": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "height": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "note": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "storyBible": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "present"
+      ],
+      "properties": {
+        "present": {
+          "type": "boolean"
+        },
+        "text": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Flat Story Bible text (backfill.storyBibleText)."
+        },
+        "structured": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "additionalProperties": true,
+          "description": "ai_movie_projects.story_bible JSON as stored."
+        },
+        "synopsis": {
+          "$ref": "#/$defs/localized"
+        },
+        "approval": {
+          "$ref": "#/$defs/stateOfApproval"
+        }
+      }
+    },
+    "screenplay": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "sceneCount",
+        "dialogueCount"
+      ],
+      "properties": {
+        "title": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "beats": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "index"
+            ],
+            "properties": {
+              "index": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "title": {
+                "$ref": "#/$defs/localized"
+              },
+              "description": {
+                "$ref": "#/$defs/localized"
+              },
+              "runtimeMinutes": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "status": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "autoApproved": {
+                "type": [
+                  "boolean",
+                  "null"
+                ]
+              }
+            }
+          }
+        },
+        "sceneCount": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "dialogueCount": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "languagesPresent": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "en",
+              "hi",
+              "or"
+            ]
+          }
+        },
+        "markdownFile": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Relative path of screenplay.md inside the offline package; null in REST snapshots."
+        },
+        "languageNote": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
+    "character": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/identity"
+        }
+      ],
+      "type": "object",
+      "unevaluatedProperties": false,
+      "properties": {
+        "uid": {},
+        "code": {},
+        "sourceId": {},
+        "contentHash": {},
+        "revision": {},
+        "name": {
+          "type": "string"
+        },
+        "aliases": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "narrativeRole": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "FilmyBase has no role field; usually null."
+        },
+        "description": {
+          "$ref": "#/$defs/localized"
+        },
+        "personality": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "arc": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "want": {
+              "$ref": "#/$defs/localized"
+            },
+            "need": {
+              "$ref": "#/$defs/localized"
+            },
+            "arc": {
+              "$ref": "#/$defs/localized"
+            },
+            "matchedBy": {
+              "const": "name"
+            }
+          },
+          "description": "From backfill.characterArc, matched to the asset BY NAME STRING (no id link exists)."
+        },
+        "relationships": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": true
+          },
+          "description": "Always empty in v1: FilmyBase stores no structured relationships."
+        },
+        "states": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Free-text states (wounded, disguised …)."
+        },
+        "makeup": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "No FilmyBase field; null."
+        },
+        "transformations": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "No field; any content is a copy of `states`."
+        },
+        "costumeUids": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/uuid"
+          }
+        },
+        "speakerNames": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Exact speaker strings that matched this character."
+        },
+        "sceneUids": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/uuid"
+          }
+        },
+        "appearanceCount": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "originOverride": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "agentDetails": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "additionalProperties": true
+        },
+        "humanEdits": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "additionalProperties": true
+        },
+        "mergedView": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "additionalProperties": true,
+          "description": "effectiveDetails: agentDetails overlaid by humanEdits."
+        },
+        "referenceUids": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/uuid"
+          }
+        },
+        "retired": {
+          "type": "boolean",
+          "description": "true when the asset is no longer in the latest agent import (in_latest_import=false)."
+        }
+      },
+      "required": [
+        "uid",
+        "code",
+        "sourceId",
+        "name",
+        "aliases",
+        "retired"
+      ],
+      "description": "Narrative character only. No field implies a real actor: casting, real-actor assignment, synthetic identity, visual variants and production references are CineFlow-owned and are never exported or required by FilmyBase."
+    },
+    "costume": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "uid",
+        "characterUid",
+        "name"
+      ],
+      "properties": {
+        "uid": {
+          "$ref": "#/$defs/uuid",
+          "description": "Derived: stable per (characterUid, costume name) — see 11_REVISION_AND_SYNC_PROTOCOL."
+        },
+        "characterUid": {
+          "$ref": "#/$defs/uuid"
+        },
+        "name": {
+          "type": "string"
+        },
+        "description": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "sceneUids": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/uuid"
+          },
+          "description": "Empty in v1: FilmyBase has no costume-to-scene mapping."
+        }
+      }
+    },
+    "prop": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/identity"
+        }
+      ],
+      "type": "object",
+      "unevaluatedProperties": false,
+      "properties": {
+        "uid": {},
+        "code": {},
+        "sourceId": {},
+        "contentHash": {},
+        "revision": {},
+        "name": {
+          "type": "string"
+        },
+        "aliases": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "description": {
+          "$ref": "#/$defs/localized"
+        },
+        "states": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "sceneUids": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/uuid"
+          }
+        },
+        "shotUids": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/uuid"
+          }
+        },
+        "groupedInto": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "uid of the props-sheet asset this prop is combined into (FilmyBase cost optimisation), if any."
+        },
+        "groupMembers": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/uuid"
+          }
+        },
+        "agentDetails": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "additionalProperties": true
+        },
+        "humanEdits": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "additionalProperties": true
+        },
+        "referenceUids": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/uuid"
+          }
+        },
+        "retired": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "uid",
+        "code",
+        "sourceId",
+        "name",
+        "aliases",
+        "retired"
+      ]
+    },
+    "environment": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/identity"
+        }
+      ],
+      "type": "object",
+      "unevaluatedProperties": false,
+      "properties": {
+        "uid": {},
+        "code": {},
+        "sourceId": {},
+        "contentHash": {},
+        "revision": {},
+        "name": {
+          "type": "string"
+        },
+        "aliases": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "description": {
+          "$ref": "#/$defs/localized"
+        },
+        "states": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "e.g. day / night / ruined."
+        },
+        "sceneUids": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/uuid"
+          }
+        },
+        "shotUids": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/uuid"
+          }
+        },
+        "agentDetails": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "additionalProperties": true
+        },
+        "humanEdits": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "additionalProperties": true
+        },
+        "referenceUids": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/uuid"
+          }
+        },
+        "retired": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "uid",
+        "code",
+        "sourceId",
+        "name",
+        "aliases",
+        "retired"
+      ]
+    },
+    "otherAsset": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/identity"
+        }
+      ],
+      "type": "object",
+      "unevaluatedProperties": false,
+      "properties": {
+        "uid": {},
+        "code": {},
+        "sourceId": {},
+        "contentHash": {},
+        "revision": {},
+        "name": {
+          "type": "string"
+        },
+        "otherKind": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "aliases": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "description": {
+          "$ref": "#/$defs/localized"
+        },
+        "sceneUids": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/uuid"
+          }
+        },
+        "retired": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "uid",
+        "code",
+        "sourceId",
+        "name",
+        "retired"
+      ]
+    },
+    "scene": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/identity"
+        }
+      ],
+      "type": "object",
+      "unevaluatedProperties": false,
+      "properties": {
+        "uid": {},
+        "code": {},
+        "sourceId": {},
+        "contentHash": {},
+        "revision": {},
+        "sourceKey": {
+          "type": "string",
+          "description": "b{beat}s{scene} or n{number}: POSITIONAL, informational. Do not use as identity."
+        },
+        "number": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "'beat.scene' display number."
+        },
+        "order": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Screenplay order (production_scenes.order_index). Not story chronology."
+        },
+        "beatIndex": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "heading": {
+          "type": "string",
+          "description": "Raw English heading exactly as stored."
+        },
+        "headingLocalized": {
+          "$ref": "#/$defs/localized"
+        },
+        "intExt": {
+          "enum": [
+            "INT",
+            "EXT",
+            "INT/EXT",
+            "EXT/INT",
+            null
+          ]
+        },
+        "location": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "timeOfDay": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "qualifier": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "e.g. DREAM, FLASHBACK when the heading carries one."
+        },
+        "estimatedDuration": {
+          "$ref": "#/$defs/estimateDuration"
+        },
+        "elements": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/sceneElement"
+          }
+        },
+        "characterUids": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/uuid"
+          }
+        },
+        "propUids": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/uuid"
+          }
+        },
+        "environmentUids": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/uuid"
+          }
+        },
+        "cinematicDirectionUids": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/uuid"
+          }
+        },
+        "emotionalProgression": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "purpose": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "emotion": {
+              "$ref": "#/$defs/localized"
+            },
+            "intensity": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 1,
+              "maximum": 10
+            },
+            "turn": {
+              "$ref": "#/$defs/localized"
+            }
+          },
+          "description": "From the scene card in ai_movie_projects.backfill (not present in production tables); null if no card."
+        },
+        "shotUids": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/uuid"
+          }
+        },
+        "approval": {
+          "$ref": "#/$defs/stateOfApproval",
+          "description": "Shot-division approval of this scene (shot_status)."
+        },
+        "flashbackHint": {
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "description": "True only if the heading qualifier or an action/transition text suggests a flashback; AI Movie has no flashback block."
+        }
+      },
+      "required": [
+        "uid",
+        "code",
+        "sourceId",
+        "sourceKey",
+        "order",
+        "heading",
+        "elements",
+        "contentHash"
+      ]
+    },
+    "sceneElement": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "order",
+        "kind"
+      ],
+      "properties": {
+        "order": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "kind": {
+          "enum": [
+            "action",
+            "dialogue",
+            "shot_hint",
+            "transition",
+            "note"
+          ]
+        },
+        "text": {
+          "$ref": "#/$defs/localized"
+        },
+        "label": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "dialogueUid": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/uuid"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Set for kind='dialogue'; the line itself is in `dialogue[]`."
+        }
+      }
+    },
+    "dialogueLine": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/identity"
+        }
+      ],
+      "type": "object",
+      "unevaluatedProperties": false,
+      "properties": {
+        "uid": {},
+        "code": {},
+        "sourceId": {},
+        "contentHash": {},
+        "revision": {},
+        "sceneUid": {
+          "$ref": "#/$defs/uuid"
+        },
+        "order": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Order within the scene (all elements)."
+        },
+        "dialogueOrder": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Order among dialogue lines of the scene."
+        },
+        "speakerName": {
+          "type": "string",
+          "description": "Exact speaker string from the screenplay."
+        },
+        "speakerCharacterUid": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/uuid"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "speakerMatch": {
+          "enum": [
+            "matched",
+            "ambiguous",
+            "unmatched"
+          ],
+          "description": "Result of FilmyBase's name matching (normalised name/alias, whole phrase or contained). `ambiguous` lists candidates in `speakerCandidates`."
+        },
+        "speakerCandidates": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/uuid"
+          }
+        },
+        "text": {
+          "$ref": "#/$defs/localized"
+        },
+        "originalLanguage": {
+          "enum": [
+            "en",
+            "hi",
+            "or",
+            "mixed",
+            null
+          ],
+          "description": "Language of the authored text. FilmyBase may label Odia text 'en' (Devanagari-only detection): see languageWarning."
+        },
+        "languageWarning": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "parenthetical": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Delivery note (single English string in production tables)."
+        },
+        "extension": {
+          "enum": [
+            "V.O.",
+            "O.S.",
+            null
+          ]
+        },
+        "shotUids": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/uuid"
+          }
+        },
+        "estimatedDuration": {
+          "$ref": "#/$defs/estimateDuration"
+        },
+        "audioReferences": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "referenceUid",
+              "source"
+            ],
+            "properties": {
+              "referenceUid": {
+                "$ref": "#/$defs/uuid"
+              },
+              "source": {
+                "enum": [
+                  "gemini_tts",
+                  "imported"
+                ]
+              },
+              "voiceName": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "measuredDuration": {
+                "$ref": "#/$defs/measuredDuration"
+              },
+              "review": {
+                "enum": [
+                  "pending",
+                  "approved",
+                  "rejected"
+                ]
+              }
+            }
+          },
+          "description": "Existing FilmyBase TTS takes. A CineFlow audio-first workflow may ignore them."
+        }
+      },
+      "required": [
+        "uid",
+        "code",
+        "sourceId",
+        "sceneUid",
+        "order",
+        "speakerName",
+        "speakerMatch",
+        "text",
+        "contentHash"
+      ],
+      "description": "Original dialogue text and FilmyBase's preliminary timing ESTIMATE. Actual audio (real recording, human dubbing, AI voice, imported), its duration, voice identity and lip-sync references are CineFlow-owned. audioReferences lists only audio FilmyBase itself already generated; CineFlow must not assume final dialogue is produced by a video model."
+    },
+    "shot": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/identity"
+        }
+      ],
+      "type": "object",
+      "unevaluatedProperties": false,
+      "properties": {
+        "uid": {},
+        "code": {},
+        "sourceId": {},
+        "contentHash": {},
+        "revision": {},
+        "refId": {
+          "type": "string",
+          "pattern": "^SC\\d+_SH\\d+$",
+          "description": "{sceneCode}_{shotCode}. Display only."
+        },
+        "sceneUid": {
+          "$ref": "#/$defs/uuid"
+        },
+        "order": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "framing": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "cameraAngle": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "cameraMove": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "description": {
+          "type": "string"
+        },
+        "frameDescription": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "AI-written first-frame paragraph."
+        },
+        "framePeople": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "storyboardText": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "estimatedDuration": {
+          "$ref": "#/$defs/estimateDuration"
+        },
+        "characterUids": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/uuid"
+          }
+        },
+        "propUids": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/uuid"
+          }
+        },
+        "environmentUid": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/uuid"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "dialogueUids": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/uuid"
+          }
+        },
+        "isSignature": {
+          "type": "boolean"
+        },
+        "continuousWithPrevious": {
+          "type": "boolean"
+        },
+        "purpose": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "source": {
+          "enum": [
+            "manual",
+            "script",
+            "ai",
+            "rules",
+            "optimized",
+            "restored"
+          ]
+        },
+        "optimisation": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "mergedFromShotCodes": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "beats": {
+              "type": "array",
+              "items": {
+                "type": [
+                  "string",
+                  "object"
+                ]
+              }
+            },
+            "planVersion": {
+              "type": [
+                "integer",
+                "null"
+              ]
+            }
+          },
+          "description": "Provenance only; CineFlow may un-merge."
+        },
+        "existingReferenceUids": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/uuid"
+          }
+        },
+        "approval": {
+          "$ref": "#/$defs/stateOfApproval"
+        },
+        "isPreliminary": {
+          "const": true,
+          "description": "CineFlow owns final shot division and keyframe planning."
+        }
+      },
+      "required": [
+        "uid",
+        "code",
+        "sourceId",
+        "refId",
+        "sceneUid",
+        "order",
+        "description",
+        "isSignature",
+        "isPreliminary"
+      ]
+    },
+    "cinematicDirection": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "uid",
+        "sourceId",
+        "kind",
+        "sceneUid",
+        "status",
+        "stale"
+      ],
+      "properties": {
+        "uid": {
+          "$ref": "#/$defs/uuid"
+        },
+        "sourceId": {
+          "type": "integer"
+        },
+        "kind": {
+          "enum": [
+            "cinematic_direction",
+            "screenplay_change",
+            "story_rec"
+          ]
+        },
+        "sceneUid": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/uuid"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "status": {
+          "enum": [
+            "pending",
+            "approved",
+            "rejected",
+            "applied",
+            "sent",
+            "superseded"
+          ]
+        },
+        "stale": {
+          "type": "boolean",
+          "description": "True when the scene text changed after the item was made; stale items must not drive production."
+        },
+        "title": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "summary": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "payload": {
+          "type": "object",
+          "additionalProperties": true,
+          "description": "As stored (spectacleLevel, fights, camera, aiProduction.shotPlan, continuity, newAssets …). `screenplay_change` blocks are English-only."
+        },
+        "decidedAt": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date-time"
+        },
+        "decidedBy": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
+    "relationship": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "from",
+        "to",
+        "relation"
+      ],
+      "properties": {
+        "from": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "uid"
+          ],
+          "properties": {
+            "kind": {
+              "enum": [
+                "character",
+                "prop",
+                "environment",
+                "other",
+                "costume"
+              ]
+            },
+            "uid": {
+              "$ref": "#/$defs/uuid"
+            }
+          }
+        },
+        "to": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "uid"
+          ],
+          "properties": {
+            "kind": {
+              "enum": [
+                "scene",
+                "shot",
+                "dialogue",
+                "prop",
+                "character"
+              ]
+            },
+            "uid": {
+              "$ref": "#/$defs/uuid"
+            }
+          }
+        },
+        "relation": {
+          "enum": [
+            "appears_in_scene",
+            "appears_in_shot",
+            "speaks",
+            "group_member",
+            "owns_costume"
+          ]
+        },
+        "via": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "agent_ref",
+              "text",
+              "speaker",
+              "heading",
+              "shot_link",
+              "manual"
+            ]
+          },
+          "description": "How FilmyBase inferred the link (text matching can guess)."
+        },
+        "certainty": {
+          "enum": [
+            "explicit",
+            "inferred"
+          ]
+        }
+      }
+    },
+    "continuityHint": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "text",
+        "source"
+      ],
+      "properties": {
+        "kind": {
+          "enum": [
+            "state",
+            "continuous_shot",
+            "direction_continuity",
+            "possible_duplicate",
+            "ambiguous_speaker",
+            "chronology_unknown"
+          ]
+        },
+        "subjectUids": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/uuid"
+          }
+        },
+        "text": {
+          "type": "string"
+        },
+        "source": {
+          "type": "string",
+          "description": "e.g. production_assets.states, production_shots.continuous_with_prev, cinematic aiProduction.continuity, exporter name-similarity check."
+        },
+        "needsDirectorReview": {
+          "type": "boolean"
+        }
+      }
+    },
+    "reference": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "uid",
+        "kind",
+        "role"
+      ],
+      "properties": {
+        "uid": {
+          "$ref": "#/$defs/uuid"
+        },
+        "kind": {
+          "enum": [
+            "character_sheet",
+            "prop_sheet",
+            "environment_sheet",
+            "keyframe",
+            "logo_or_brand",
+            "imported_picture"
+          ]
+        },
+        "role": {
+          "type": "string"
+        },
+        "targetKind": {
+          "enum": [
+            "character",
+            "prop",
+            "environment",
+            "shot",
+            "other",
+            null
+          ]
+        },
+        "targetUid": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/uuid"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "media": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "additionalProperties": false,
+          "required": [
+            "mediaId",
+            "sha256",
+            "bytes",
+            "mime"
+          ],
+          "properties": {
+            "mediaId": {
+              "type": "integer"
+            },
+            "sha256": {
+              "$ref": "#/$defs/sha256"
+            },
+            "bytes": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "mime": {
+              "type": "string"
+            },
+            "width": {
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "height": {
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "href": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "Relative bridge path /projects/{id}/media/{mediaId}; never an absolute or provider URL."
+            },
+            "packagePath": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "description": "Path inside the offline ZIP; null if the file was not included."
+            }
+          }
+        },
+        "review": {
+          "enum": [
+            "pending",
+            "approved",
+            "rejected",
+            null
+          ]
+        },
+        "provenance": {
+          "enum": [
+            "filmybase_generated",
+            "imported",
+            "director_uploaded"
+          ]
+        },
+        "createdAt": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date-time"
+        }
+      }
+    },
+    "approval": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "object",
+        "status",
+        "recordedInSource"
+      ],
+      "properties": {
+        "object": {
+          "enum": [
+            "screenplay",
+            "blueprint",
+            "scene_shot_division",
+            "shot_plan",
+            "reference",
+            "cinematic_direction",
+            "audio_cue",
+            "story_bible"
+          ]
+        },
+        "uid": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/uuid"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "status": {
+          "type": "string"
+        },
+        "recordedInSource": {
+          "type": "boolean"
+        },
+        "by": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "at": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date-time"
+        },
+        "autoApproved": {
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "description": "True if FilmyBase's automation set this (e.g. beat auto-approved while writing)."
+        }
+      }
+    },
+    "issue": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "uid",
+        "category",
+        "severity",
+        "status"
+      ],
+      "properties": {
+        "uid": {
+          "$ref": "#/$defs/uuid"
+        },
+        "sourceId": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "category": {
+          "type": "string"
+        },
+        "severity": {
+          "enum": [
+            "info",
+            "warning",
+            "error"
+          ]
+        },
+        "status": {
+          "enum": [
+            "open",
+            "resolved",
+            "dismissed"
+          ]
+        },
+        "message": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "entityUid": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/uuid"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "capabilities": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "pricesAreEstimates": {
+          "const": true
+        },
+        "providerFactsVerified": {
+          "const": false,
+          "description": "FilmyBase has not verified image/voice/video behaviour against real Google services; capability numbers below describe FilmyBase's own Express pipeline only."
+        },
+        "expressPipeline": {
+          "type": "object",
+          "additionalProperties": true,
+          "properties": {
+            "videoSecondsOptions": {
+              "type": "array",
+              "items": {
+                "type": "integer"
+              }
+            },
+            "maxReferencePicturesPerKeyframe": {
+              "type": "integer"
+            },
+            "shotDurationSecRange": {
+              "type": "array",
+              "items": {
+                "type": "integer"
+              },
+              "minItems": 2,
+              "maxItems": 2
+            },
+            "veoMultiCut": {
+              "type": "boolean"
+            }
+          }
+        },
+        "estimateMethods": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "textAiAvailable": {
+          "type": "boolean"
+        },
+        "languages": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "en",
+              "hi",
+              "or"
+            ]
+          }
+        },
+        "contract": {
+          "type": "object",
+          "additionalProperties": true,
+          "properties": {
+            "supportedSchemaVersions": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "identityStability": {
+          "enum": [
+            "positional",
+            "content_aware",
+            "director_confirmed"
+          ],
+          "description": "positional = FilmyBase scene identity is still derived from screenplay position (today's behaviour): CineFlow must warn before adopting later revisions. content_aware/director_confirmed apply after roadmap Phase 4."
+        },
+        "fingerprintAlgorithms": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Fingerprint algorithms this export carries, e.g. sha256-canonical-json-v1, fb-content-v2, filmybase-existing-sha256-32-source_key:content_hash."
+        },
+        "identityStabilityNote": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "identityStability"
+      ]
+    },
+    "revisionMetadata": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "revision",
+        "createdAt",
+        "hashAlgorithms"
+      ],
+      "properties": {
+        "revision": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "previousRevision": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "createdBy": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Display name of the director who pressed Send."
+        },
+        "reason": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "changeSummary": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "additionalProperties": true,
+          "description": "Counts of added/removed/changed scenes, dialogue, assets, shots vs the previous revision."
+        },
+        "withdrawn": {
+          "type": "boolean"
+        },
+        "hashAlgorithms": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "missing": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "path",
+        "reason"
+      ],
+      "properties": {
+        "path": {
+          "type": "string",
+          "description": "JSON-pointer-like path or field group, e.g. characters[*].makeup"
+        },
+        "reason": {
+          "enum": [
+            "no_such_field_in_filmybase",
+            "not_generated",
+            "not_approved",
+            "file_unavailable",
+            "not_included_metadata_only",
+            "ambiguous",
+            "not_recorded"
+          ]
+        },
+        "note": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,1114 @@
+{
+  "schemaVersion": "1.0.0-draft",
+  "exportId": "00000000-0000-4000-8000-000000009001",
+  "sourceApplication": {
+    "name": "FilmyBase",
+    "bridgeVersion": "1.0.0-draft",
+    "buildCommit": null,
+    "instanceId": "SYNTHETIC-SAMPLE"
+  },
+  "sourceProjectId": {
+    "id": 999001,
+    "uid": "00000000-0000-4000-8000-000000000001"
+  },
+  "projectCode": "SAMPLE",
+  "projectTitle": "SAMPLE — SYNTHETIC TEST PROJECT (NOT A REAL FILM)",
+  "exportedAt": "2026-12-01T09:00:00Z",
+  "screenplayVersion": 3,
+  "screenplayFingerprint": {
+    "algorithm": "filmybase-existing-sha256-32-source_key:content_hash",
+    "value": "0123456789abcdef0123456789abcdef"
+  },
+  "blueprintVersion": null,
+  "blueprintFingerprint": {
+    "algorithm": "sha256-canonical-json-v1",
+    "value": "483e1859b2e7b31b5bbf6f4fff87d8825f97885f523c869bacc16bcbadc1443f"
+  },
+  "projectSettings": {
+    "productionMode": "professional",
+    "visualStyle": "realistic",
+    "stylePromptText": null,
+    "aspectRatio": "2.39:1",
+    "resolutions": {
+      "source": null,
+      "generation": null,
+      "delivery": {
+        "width": 4096,
+        "height": 1716,
+        "note": "SYNTHETIC example only"
+      }
+    },
+    "castOriginRule": "indian",
+    "dialogueLanguages": [
+      "en",
+      "hi",
+      "or"
+    ],
+    "voiceAssignments": {
+      "RANI": "Kore"
+    },
+    "runtimeMinutes": 6,
+    "format": "film"
+  },
+  "storyBible": {
+    "present": true,
+    "text": "SYNTHETIC: A test story used only to exercise the data contract.",
+    "structured": null,
+    "synopsis": {
+      "en": "SYNTHETIC: Rani waits at a bus stop while Gopal brings her a lost umbrella.",
+      "hi": "सिंथेटिक: रानी बस स्टॉप पर इंतज़ार करती है।",
+      "or": null
+    },
+    "approval": {
+      "status": "approved",
+      "recordedInSource": false,
+      "by": null,
+      "at": null
+    }
+  },
+  "screenplay": {
+    "title": "SAMPLE — SYNTHETIC TEST PROJECT (NOT A REAL FILM)",
+    "beats": [
+      {
+        "index": 0,
+        "title": {
+          "en": "Beat 1",
+          "hi": "बीट 1",
+          "or": null
+        },
+        "description": {
+          "en": "Setup",
+          "hi": null,
+          "or": null
+        },
+        "runtimeMinutes": 3,
+        "status": "approved",
+        "autoApproved": false
+      },
+      {
+        "index": 1,
+        "title": {
+          "en": "Beat 2",
+          "hi": "बीट 2",
+          "or": null
+        },
+        "description": {
+          "en": "Payoff",
+          "hi": null,
+          "or": null
+        },
+        "runtimeMinutes": 3,
+        "status": "approved",
+        "autoApproved": false
+      }
+    ],
+    "sceneCount": 2,
+    "dialogueCount": 4,
+    "languagesPresent": [
+      "en",
+      "hi",
+      "or"
+    ],
+    "markdownFile": "screenplay.md",
+    "languageNote": "Odia line D004 comes from ai_movie_screenplay_translations; production tables have no Odia column."
+  },
+  "characters": [
+    {
+      "uid": "00000000-0000-4000-8000-000000000101",
+      "code": "CHAR001",
+      "sourceId": 11,
+      "contentHash": null,
+      "revision": 1,
+      "name": "RANI",
+      "aliases": [
+        "Rani"
+      ],
+      "narrativeRole": null,
+      "description": {
+        "en": "SYNTHETIC lead: a young woman, 25, in a yellow raincoat.",
+        "hi": null,
+        "or": null
+      },
+      "personality": null,
+      "arc": null,
+      "relationships": [],
+      "states": [
+        "wet from rain"
+      ],
+      "makeup": null,
+      "transformations": [],
+      "costumeUids": [
+        "00000000-0000-4000-8000-000000000111"
+      ],
+      "speakerNames": [
+        "RANI"
+      ],
+      "sceneUids": [
+        "00000000-0000-4000-8000-000000000401",
+        "00000000-0000-4000-8000-000000000402"
+      ],
+      "appearanceCount": 2,
+      "originOverride": null,
+      "agentDetails": {
+        "description": {
+          "en": "SYNTHETIC lead: a young woman, 25, in a yellow raincoat.",
+          "hi": null,
+          "or": null
+        },
+        "costumes": []
+      },
+      "humanEdits": null,
+      "mergedView": {
+        "description": {
+          "en": "SYNTHETIC lead: a young woman, 25, in a yellow raincoat.",
+          "hi": null,
+          "or": null
+        }
+      },
+      "referenceUids": [
+        "00000000-0000-4000-8000-000000000801"
+      ],
+      "retired": false
+    },
+    {
+      "uid": "00000000-0000-4000-8000-000000000102",
+      "code": "CHAR002",
+      "sourceId": 12,
+      "contentHash": null,
+      "revision": 1,
+      "name": "GOPAL",
+      "aliases": [
+        "Gopal",
+        "Gopal-bhai"
+      ],
+      "narrativeRole": null,
+      "description": {
+        "en": "SYNTHETIC supporting: a tea-seller, 40s.",
+        "hi": null,
+        "or": null
+      },
+      "personality": null,
+      "arc": null,
+      "relationships": [],
+      "states": [],
+      "makeup": null,
+      "transformations": [],
+      "costumeUids": [],
+      "speakerNames": [
+        "GOPAL"
+      ],
+      "sceneUids": [
+        "00000000-0000-4000-8000-000000000401",
+        "00000000-0000-4000-8000-000000000402"
+      ],
+      "appearanceCount": 2,
+      "originOverride": null,
+      "agentDetails": {
+        "description": {
+          "en": "SYNTHETIC supporting: a tea-seller, 40s.",
+          "hi": null,
+          "or": null
+        },
+        "costumes": []
+      },
+      "humanEdits": null,
+      "mergedView": {
+        "description": {
+          "en": "SYNTHETIC supporting: a tea-seller, 40s.",
+          "hi": null,
+          "or": null
+        }
+      },
+      "referenceUids": [],
+      "retired": false
+    },
+    {
+      "uid": "00000000-0000-4000-8000-000000000103",
+      "code": "CHAR003",
+      "sourceId": 13,
+      "contentHash": null,
+      "revision": 1,
+      "name": "BUS CONDUCTOR",
+      "aliases": [],
+      "narrativeRole": null,
+      "description": {
+        "en": "SYNTHETIC extra.",
+        "hi": null,
+        "or": null
+      },
+      "personality": null,
+      "arc": null,
+      "relationships": [],
+      "states": [],
+      "makeup": null,
+      "transformations": [],
+      "costumeUids": [],
+      "speakerNames": [
+        "CONDUCTOR"
+      ],
+      "sceneUids": [
+        "00000000-0000-4000-8000-000000000402"
+      ],
+      "appearanceCount": 1,
+      "originOverride": null,
+      "agentDetails": {
+        "description": {
+          "en": "SYNTHETIC extra.",
+          "hi": null,
+          "or": null
+        },
+        "costumes": []
+      },
+      "humanEdits": null,
+      "mergedView": {
+        "description": {
+          "en": "SYNTHETIC extra.",
+          "hi": null,
+          "or": null
+        }
+      },
+      "referenceUids": [],
+      "retired": false
+    }
+  ],
+  "costumes": [
+    {
+      "uid": "00000000-0000-4000-8000-000000000111",
+      "characterUid": "00000000-0000-4000-8000-000000000101",
+      "name": "Yellow raincoat",
+      "description": "SYNTHETIC: bright yellow raincoat.",
+      "sceneUids": []
+    }
+  ],
+  "props": [
+    {
+      "uid": "00000000-0000-4000-8000-000000000201",
+      "code": "PROP001",
+      "sourceId": 21,
+      "contentHash": null,
+      "revision": 1,
+      "name": "Red umbrella",
+      "aliases": [
+        "umbrella"
+      ],
+      "description": {
+        "en": "SYNTHETIC: a red umbrella with a bent rib.",
+        "hi": null,
+        "or": null
+      },
+      "states": [
+        "bent rib"
+      ],
+      "sceneUids": [
+        "00000000-0000-4000-8000-000000000401",
+        "00000000-0000-4000-8000-000000000402"
+      ],
+      "shotUids": [
+        "00000000-0000-4000-8000-000000000601",
+        "00000000-0000-4000-8000-000000000603"
+      ],
+      "groupedInto": null,
+      "groupMembers": [],
+      "agentDetails": null,
+      "humanEdits": null,
+      "referenceUids": [],
+      "retired": false
+    }
+  ],
+  "environments": [
+    {
+      "uid": "00000000-0000-4000-8000-000000000301",
+      "code": "LOC001",
+      "sourceId": 31,
+      "contentHash": null,
+      "revision": 1,
+      "name": "Bus stop",
+      "aliases": [],
+      "description": {
+        "en": "SYNTHETIC: a roadside bus stop with a tin roof.",
+        "hi": null,
+        "or": null
+      },
+      "states": [
+        "rain",
+        "dry"
+      ],
+      "sceneUids": [
+        "00000000-0000-4000-8000-000000000401",
+        "00000000-0000-4000-8000-000000000402"
+      ],
+      "shotUids": [
+        "00000000-0000-4000-8000-000000000601",
+        "00000000-0000-4000-8000-000000000602",
+        "00000000-0000-4000-8000-000000000603"
+      ],
+      "agentDetails": null,
+      "humanEdits": null,
+      "referenceUids": [],
+      "retired": false
+    }
+  ],
+  "otherAssets": [],
+  "scenes": [
+    {
+      "uid": "00000000-0000-4000-8000-000000000401",
+      "code": "SC001",
+      "sourceId": 41,
+      "contentHash": "c7a3a0b7cd01fc808595bd50e028d312d0c0fa992ee48820a730848f902f6c59",
+      "contentFingerprint": {
+        "algorithm": "fb-content-v2",
+        "value": "b528f1a804999f40aba863e8f50c272e5b57f5c38955ad8a8dca4839befd1c02"
+      },
+      "lineage": {
+        "origin": "created",
+        "predecessorUids": [],
+        "reconciliation": {
+          "status": "exact",
+          "confirmedBy": null,
+          "confirmedAt": null
+        }
+      },
+      "revision": 2,
+      "sourceKey": "b0s0",
+      "number": "1.1",
+      "order": 0,
+      "beatIndex": 0,
+      "heading": "EXT. BUS STOP - DAY",
+      "headingLocalized": {
+        "en": "EXT. BUS STOP - DAY",
+        "hi": "बाहर. बस स्टॉप - दिन",
+        "or": null
+      },
+      "intExt": "EXT",
+      "location": "BUS STOP",
+      "timeOfDay": "DAY",
+      "qualifier": null,
+      "estimatedDuration": {
+        "ms": 90000,
+        "isEstimate": true,
+        "method": "scene_estimated_minutes"
+      },
+      "elements": [
+        {
+          "order": 0,
+          "kind": "action",
+          "text": {
+            "en": "Rain. RANI stands under a tin roof, holding nothing.",
+            "hi": null,
+            "or": null
+          },
+          "label": null,
+          "dialogueUid": null
+        },
+        {
+          "order": 1,
+          "kind": "dialogue",
+          "text": null,
+          "label": null,
+          "dialogueUid": "00000000-0000-4000-8000-000000000501"
+        },
+        {
+          "order": 2,
+          "kind": "dialogue",
+          "text": null,
+          "label": null,
+          "dialogueUid": "00000000-0000-4000-8000-000000000502"
+        }
+      ],
+      "characterUids": [
+        "00000000-0000-4000-8000-000000000101",
+        "00000000-0000-4000-8000-000000000102"
+      ],
+      "propUids": [
+        "00000000-0000-4000-8000-000000000201"
+      ],
+      "environmentUids": [
+        "00000000-0000-4000-8000-000000000301"
+      ],
+      "cinematicDirectionUids": [
+        "00000000-0000-4000-8000-000000000701"
+      ],
+      "emotionalProgression": {
+        "purpose": "setup",
+        "emotion": {
+          "en": "anxious",
+          "hi": null,
+          "or": null
+        },
+        "intensity": 4,
+        "turn": {
+          "en": "a stranger helps",
+          "hi": null,
+          "or": null
+        }
+      },
+      "shotUids": [
+        "00000000-0000-4000-8000-000000000601",
+        "00000000-0000-4000-8000-000000000602"
+      ],
+      "approval": {
+        "status": "approved",
+        "recordedInSource": false,
+        "by": null,
+        "at": null
+      },
+      "flashbackHint": false
+    },
+    {
+      "uid": "00000000-0000-4000-8000-000000000402",
+      "code": "SC002",
+      "sourceId": 42,
+      "contentHash": "32c352195d4fbaf7a18947700e5ca254e6139047688c063ff0facc8bb37cd292",
+      "revision": 1,
+      "sourceKey": "b1s0",
+      "number": "2.1",
+      "order": 1,
+      "beatIndex": 1,
+      "heading": "INT. BUS - DAY",
+      "headingLocalized": {
+        "en": "INT. BUS - DAY",
+        "hi": null,
+        "or": null
+      },
+      "intExt": "INT",
+      "location": "BUS",
+      "timeOfDay": "DAY",
+      "qualifier": null,
+      "estimatedDuration": {
+        "ms": 60000,
+        "isEstimate": true,
+        "method": "scene_estimated_minutes"
+      },
+      "elements": [
+        {
+          "order": 0,
+          "kind": "dialogue",
+          "text": null,
+          "label": null,
+          "dialogueUid": "00000000-0000-4000-8000-000000000503"
+        },
+        {
+          "order": 1,
+          "kind": "dialogue",
+          "text": null,
+          "label": null,
+          "dialogueUid": "00000000-0000-4000-8000-000000000504"
+        },
+        {
+          "order": 2,
+          "kind": "transition",
+          "text": {
+            "en": "CUT TO:",
+            "hi": null,
+            "or": null
+          },
+          "label": null,
+          "dialogueUid": null
+        }
+      ],
+      "characterUids": [
+        "00000000-0000-4000-8000-000000000101",
+        "00000000-0000-4000-8000-000000000103"
+      ],
+      "propUids": [
+        "00000000-0000-4000-8000-000000000201"
+      ],
+      "environmentUids": [],
+      "cinematicDirectionUids": [],
+      "emotionalProgression": null,
+      "shotUids": [
+        "00000000-0000-4000-8000-000000000603"
+      ],
+      "approval": {
+        "status": "draft",
+        "recordedInSource": true,
+        "by": null,
+        "at": null
+      },
+      "flashbackHint": null
+    }
+  ],
+  "dialogue": [
+    {
+      "uid": "00000000-0000-4000-8000-000000000501",
+      "code": "D001",
+      "sourceId": 51,
+      "contentHash": "8b53639f152c8fc6ef30802fde462ba0be9cf085f7580dc69efd72e002abbb35",
+      "revision": null,
+      "sceneUid": "00000000-0000-4000-8000-000000000401",
+      "order": 1,
+      "dialogueOrder": 0,
+      "speakerName": "RANI",
+      "speakerCharacterUid": "00000000-0000-4000-8000-000000000101",
+      "speakerMatch": "matched",
+      "speakerCandidates": [],
+      "text": {
+        "en": "Is this the last bus?",
+        "hi": "क्या यह आख़िरी बस है?",
+        "or": null
+      },
+      "originalLanguage": "en",
+      "languageWarning": null,
+      "parenthetical": "worried",
+      "extension": null,
+      "shotUids": [
+        "00000000-0000-4000-8000-000000000601"
+      ],
+      "estimatedDuration": {
+        "ms": 1365,
+        "isEstimate": true,
+        "method": "chars_65ms_min700"
+      },
+      "audioReferences": []
+    },
+    {
+      "uid": "00000000-0000-4000-8000-000000000502",
+      "code": "D002",
+      "sourceId": 52,
+      "contentHash": "e788103ee15318fcd2af9b73b4ebbb33a903b020de7b307d71f5fed0f433e548",
+      "revision": null,
+      "sceneUid": "00000000-0000-4000-8000-000000000401",
+      "order": 2,
+      "dialogueOrder": 1,
+      "speakerName": "GOPAL",
+      "speakerCharacterUid": "00000000-0000-4000-8000-000000000102",
+      "speakerMatch": "matched",
+      "speakerCandidates": [],
+      "text": {
+        "en": "Yes, but take my umbrella.",
+        "hi": "हाँ, पर मेरा छाता ले जाओ।",
+        "or": null
+      },
+      "originalLanguage": "en",
+      "languageWarning": null,
+      "parenthetical": null,
+      "extension": null,
+      "shotUids": [
+        "00000000-0000-4000-8000-000000000602"
+      ],
+      "estimatedDuration": {
+        "ms": 1690,
+        "isEstimate": true,
+        "method": "chars_65ms_min700"
+      },
+      "audioReferences": []
+    },
+    {
+      "uid": "00000000-0000-4000-8000-000000000503",
+      "code": "D003",
+      "sourceId": 53,
+      "contentHash": "f451a61749c611ba0fa0e16c61831db44f38c611dff25879cf271a24c81a88b6",
+      "revision": null,
+      "sceneUid": "00000000-0000-4000-8000-000000000402",
+      "order": 0,
+      "dialogueOrder": 0,
+      "speakerName": "CONDUCTOR",
+      "speakerCharacterUid": "00000000-0000-4000-8000-000000000103",
+      "speakerMatch": "ambiguous",
+      "speakerCandidates": [
+        "00000000-0000-4000-8000-000000000103",
+        "00000000-0000-4000-8000-000000000102"
+      ],
+      "text": {
+        "en": "Ticket, please.",
+        "hi": "टिकट, कृपया।",
+        "or": null
+      },
+      "originalLanguage": "en",
+      "languageWarning": null,
+      "parenthetical": null,
+      "extension": null,
+      "shotUids": [
+        "00000000-0000-4000-8000-000000000603"
+      ],
+      "estimatedDuration": {
+        "ms": 1040,
+        "isEstimate": true,
+        "method": "chars_65ms_min700"
+      },
+      "audioReferences": []
+    },
+    {
+      "uid": "00000000-0000-4000-8000-000000000504",
+      "code": "D004",
+      "sourceId": 54,
+      "contentHash": "af327a6478537246e0d9f0c589986d5f067d2e2351a1ca5a0a4962424da0e408",
+      "revision": null,
+      "sceneUid": "00000000-0000-4000-8000-000000000402",
+      "order": 1,
+      "dialogueOrder": 1,
+      "speakerName": "RANI",
+      "speakerCharacterUid": "00000000-0000-4000-8000-000000000101",
+      "speakerMatch": "matched",
+      "speakerCandidates": [],
+      "text": {
+        "en": "I'm coming, wait a moment.",
+        "hi": "मैं आ रहा हूँ, थोड़ा रुको।",
+        "or": "ମୁଁ ଆସୁଛି, ଟିକେ ଅପେକ୍ଷା କର।"
+      },
+      "originalLanguage": "or",
+      "languageWarning": "FilmyBase production tables label this line 'en' (Devanagari-only language detection); the Odia text is taken from ai_movie_screenplay_translations.",
+      "parenthetical": "calling out",
+      "extension": "O.S.",
+      "shotUids": [
+        "00000000-0000-4000-8000-000000000603"
+      ],
+      "estimatedDuration": {
+        "ms": 1690,
+        "isEstimate": true,
+        "method": "chars_65ms_min700"
+      },
+      "audioReferences": [
+        {
+          "referenceUid": "00000000-0000-4000-8000-000000000801",
+          "source": "gemini_tts",
+          "voiceName": "Kore",
+          "measuredDuration": {
+            "ms": 2100,
+            "isEstimate": false
+          },
+          "review": "pending"
+        }
+      ]
+    }
+  ],
+  "preliminaryShots": [
+    {
+      "uid": "00000000-0000-4000-8000-000000000601",
+      "code": "SH001",
+      "sourceId": 61,
+      "contentHash": null,
+      "revision": 1,
+      "refId": "SC001_SH001",
+      "sceneUid": "00000000-0000-4000-8000-000000000401",
+      "order": 0,
+      "framing": "wide",
+      "cameraAngle": "eye level",
+      "cameraMove": "static",
+      "description": "SYNTHETIC: Wide of Rani under the tin roof in the rain.",
+      "frameDescription": null,
+      "framePeople": 1,
+      "storyboardText": null,
+      "estimatedDuration": {
+        "ms": 6500,
+        "isEstimate": true,
+        "method": "shot_duration_sec"
+      },
+      "characterUids": [
+        "00000000-0000-4000-8000-000000000101"
+      ],
+      "propUids": [],
+      "environmentUid": "00000000-0000-4000-8000-000000000301",
+      "dialogueUids": [
+        "00000000-0000-4000-8000-000000000501"
+      ],
+      "isSignature": false,
+      "continuousWithPrevious": false,
+      "purpose": null,
+      "source": "rules",
+      "optimisation": null,
+      "existingReferenceUids": [],
+      "approval": {
+        "status": "approved",
+        "recordedInSource": false,
+        "by": null,
+        "at": null
+      },
+      "isPreliminary": true
+    },
+    {
+      "uid": "00000000-0000-4000-8000-000000000602",
+      "code": "SH002",
+      "sourceId": 62,
+      "contentHash": null,
+      "revision": 2,
+      "refId": "SC001_SH002",
+      "sceneUid": "00000000-0000-4000-8000-000000000401",
+      "order": 1,
+      "framing": "medium close",
+      "cameraAngle": "eye level",
+      "cameraMove": "slow push in",
+      "description": "SYNTHETIC: Gopal offers the red umbrella.",
+      "frameDescription": "SYNTHETIC first-frame paragraph.",
+      "framePeople": 2,
+      "storyboardText": null,
+      "estimatedDuration": {
+        "ms": 5000,
+        "isEstimate": true,
+        "method": "shot_duration_sec"
+      },
+      "characterUids": [
+        "00000000-0000-4000-8000-000000000102",
+        "00000000-0000-4000-8000-000000000101"
+      ],
+      "propUids": [
+        "00000000-0000-4000-8000-000000000201"
+      ],
+      "environmentUid": "00000000-0000-4000-8000-000000000301",
+      "dialogueUids": [
+        "00000000-0000-4000-8000-000000000502"
+      ],
+      "isSignature": true,
+      "continuousWithPrevious": true,
+      "purpose": "emotional turn",
+      "source": "optimized",
+      "optimisation": {
+        "mergedFromShotCodes": [
+          "SH002",
+          "SH003"
+        ],
+        "beats": [
+          "offer",
+          "accept"
+        ],
+        "planVersion": 1
+      },
+      "existingReferenceUids": [],
+      "approval": {
+        "status": "approved",
+        "recordedInSource": false,
+        "by": null,
+        "at": null
+      },
+      "isPreliminary": true
+    },
+    {
+      "uid": "00000000-0000-4000-8000-000000000603",
+      "code": "SH004",
+      "sourceId": 64,
+      "contentHash": null,
+      "revision": 1,
+      "refId": "SC002_SH004",
+      "sceneUid": "00000000-0000-4000-8000-000000000402",
+      "order": 0,
+      "framing": "medium",
+      "cameraAngle": "high",
+      "cameraMove": "static",
+      "description": "SYNTHETIC: Conductor asks for the ticket; Rani calls out.",
+      "frameDescription": null,
+      "framePeople": 2,
+      "storyboardText": null,
+      "estimatedDuration": {
+        "ms": 4000,
+        "isEstimate": true,
+        "method": "shot_duration_sec"
+      },
+      "characterUids": [
+        "00000000-0000-4000-8000-000000000101",
+        "00000000-0000-4000-8000-000000000103"
+      ],
+      "propUids": [
+        "00000000-0000-4000-8000-000000000201"
+      ],
+      "environmentUid": null,
+      "dialogueUids": [
+        "00000000-0000-4000-8000-000000000503",
+        "00000000-0000-4000-8000-000000000504"
+      ],
+      "isSignature": false,
+      "continuousWithPrevious": false,
+      "purpose": null,
+      "source": "ai",
+      "optimisation": null,
+      "existingReferenceUids": [],
+      "approval": {
+        "status": "draft",
+        "recordedInSource": true,
+        "by": null,
+        "at": null
+      },
+      "isPreliminary": true
+    }
+  ],
+  "cinematicDirections": [
+    {
+      "uid": "00000000-0000-4000-8000-000000000701",
+      "sourceId": 71,
+      "kind": "cinematic_direction",
+      "sceneUid": "00000000-0000-4000-8000-000000000401",
+      "status": "approved",
+      "stale": false,
+      "title": "Rain isolation",
+      "summary": "SYNTHETIC direction: keep Rani small in frame.",
+      "payload": {
+        "spectacleLevel": 1,
+        "camera": {
+          "openingShot": "wide"
+        },
+        "aiProduction": {
+          "shotPlan": [
+            {
+              "n": 1,
+              "description": "wide",
+              "framing": "wide",
+              "cameraMove": "static",
+              "durationSec": 6
+            }
+          ],
+          "continuity": {
+            "characters": [
+              "Rani wet"
+            ]
+          }
+        }
+      },
+      "decidedAt": "2026-11-30T10:00:00Z",
+      "decidedBy": "Director (synthetic)"
+    }
+  ],
+  "assetRelationships": [
+    {
+      "from": {
+        "kind": "character",
+        "uid": "00000000-0000-4000-8000-000000000101"
+      },
+      "to": {
+        "kind": "scene",
+        "uid": "00000000-0000-4000-8000-000000000401"
+      },
+      "relation": "appears_in_scene",
+      "via": [
+        "speaker",
+        "text"
+      ],
+      "certainty": "explicit"
+    },
+    {
+      "from": {
+        "kind": "character",
+        "uid": "00000000-0000-4000-8000-000000000103"
+      },
+      "to": {
+        "kind": "scene",
+        "uid": "00000000-0000-4000-8000-000000000402"
+      },
+      "relation": "appears_in_scene",
+      "via": [
+        "speaker"
+      ],
+      "certainty": "inferred"
+    },
+    {
+      "from": {
+        "kind": "prop",
+        "uid": "00000000-0000-4000-8000-000000000201"
+      },
+      "to": {
+        "kind": "shot",
+        "uid": "00000000-0000-4000-8000-000000000602"
+      },
+      "relation": "appears_in_shot",
+      "via": [
+        "shot_link"
+      ],
+      "certainty": "explicit"
+    },
+    {
+      "from": {
+        "kind": "character",
+        "uid": "00000000-0000-4000-8000-000000000101"
+      },
+      "to": {
+        "kind": "dialogue",
+        "uid": "00000000-0000-4000-8000-000000000501"
+      },
+      "relation": "speaks",
+      "via": [
+        "speaker"
+      ],
+      "certainty": "explicit"
+    },
+    {
+      "from": {
+        "kind": "costume",
+        "uid": "00000000-0000-4000-8000-000000000111"
+      },
+      "to": {
+        "kind": "character",
+        "uid": "00000000-0000-4000-8000-000000000101"
+      },
+      "relation": "owns_costume",
+      "via": [
+        "manual"
+      ],
+      "certainty": "explicit"
+    }
+  ],
+  "continuityHints": [
+    {
+      "kind": "state",
+      "subjectUids": [
+        "00000000-0000-4000-8000-000000000101"
+      ],
+      "text": "Rani is wet from rain in SC001.",
+      "source": "production_assets.states",
+      "needsDirectorReview": false
+    },
+    {
+      "kind": "ambiguous_speaker",
+      "subjectUids": [
+        "00000000-0000-4000-8000-000000000103",
+        "00000000-0000-4000-8000-000000000102"
+      ],
+      "text": "Speaker 'CONDUCTOR' could match BUS CONDUCTOR (CHAR003) or no other; please confirm.",
+      "source": "exporter speaker matching",
+      "needsDirectorReview": true
+    },
+    {
+      "kind": "chronology_unknown",
+      "subjectUids": [],
+      "text": "FilmyBase stores screenplay order only; story chronology is not known.",
+      "source": "exporter",
+      "needsDirectorReview": false
+    }
+  ],
+  "existingReferences": [
+    {
+      "uid": "00000000-0000-4000-8000-000000000801",
+      "kind": "character_sheet",
+      "role": "character",
+      "targetKind": "character",
+      "targetUid": "00000000-0000-4000-8000-000000000101",
+      "media": {
+        "mediaId": 5001,
+        "sha256": "ea154f2b845db9cf192c94024a7883180edb89a64dbfab16e4109619c43750a2",
+        "bytes": 123456,
+        "mime": "image/png",
+        "width": 1280,
+        "height": 720,
+        "href": "/projects/999001/media/5001",
+        "packagePath": "references/CHAR001_RANI.png"
+      },
+      "review": "approved",
+      "provenance": "filmybase_generated",
+      "createdAt": "2026-11-20T08:00:00Z"
+    }
+  ],
+  "approvals": [
+    {
+      "object": "screenplay",
+      "uid": null,
+      "status": "approved",
+      "recordedInSource": false,
+      "by": null,
+      "at": null,
+      "autoApproved": false
+    },
+    {
+      "object": "scene_shot_division",
+      "uid": "00000000-0000-4000-8000-000000000401",
+      "status": "approved",
+      "recordedInSource": false,
+      "by": null,
+      "at": null,
+      "autoApproved": false
+    },
+    {
+      "object": "scene_shot_division",
+      "uid": "00000000-0000-4000-8000-000000000402",
+      "status": "draft",
+      "recordedInSource": true,
+      "by": null,
+      "at": null,
+      "autoApproved": null
+    },
+    {
+      "object": "cinematic_direction",
+      "uid": "00000000-0000-4000-8000-000000000701",
+      "status": "approved",
+      "recordedInSource": true,
+      "by": "Director (synthetic)",
+      "at": "2026-11-30T10:00:00Z",
+      "autoApproved": false
+    }
+  ],
+  "productionIssues": [
+    {
+      "uid": "00000000-0000-4000-8000-000000000901",
+      "sourceId": 81,
+      "category": "screenplay_unknown_speaker",
+      "severity": "warning",
+      "status": "open",
+      "message": "SYNTHETIC: speaker 'CONDUCTOR' not an exact character name.",
+      "entityUid": "00000000-0000-4000-8000-000000000503"
+    }
+  ],
+  "capabilities": {
+    "identityStability": "positional",
+    "fingerprintAlgorithms": [
+      "sha256-canonical-json-v1",
+      "filmybase-existing-sha256-32-source_key:content_hash"
+    ],
+    "identityStabilityNote": "SYNTHETIC sample; real exports declare positional until roadmap Phase 4.",
+    "pricesAreEstimates": true,
+    "providerFactsVerified": false,
+    "expressPipeline": {
+      "videoSecondsOptions": [
+        4,
+        6,
+        8
+      ],
+      "maxReferencePicturesPerKeyframe": 5,
+      "shotDurationSecRange": [
+        1,
+        30
+      ],
+      "veoMultiCut": false
+    },
+    "estimateMethods": [
+      "chars_65ms_min700",
+      "words_div_2_5"
+    ],
+    "textAiAvailable": true,
+    "languages": [
+      "en",
+      "hi",
+      "or"
+    ],
+    "contract": {
+      "supportedSchemaVersions": [
+        "1.0.0-draft"
+      ]
+    }
+  },
+  "revisionMetadata": {
+    "revision": 1,
+    "previousRevision": null,
+    "createdAt": "2026-12-01T09:00:00Z",
+    "createdBy": "Director (synthetic)",
+    "reason": "SYNTHETIC SAMPLE",
+    "changeSummary": null,
+    "withdrawn": false,
+    "hashAlgorithms": {
+      "blueprintFingerprint": "sha256-canonical-json-v1",
+      "sceneContentHash": "filmybase sha256(JSON[heading, element text hashes])"
+    }
+  },
+  "missingData": [
+    {
+      "path": "characters[*].makeup",
+      "reason": "no_such_field_in_filmybase",
+      "note": "No makeup field exists."
+    },
+    {
+      "path": "characters[*].relationships",
+      "reason": "no_such_field_in_filmybase",
+      "note": "No structured relationships."
+    },
+    {
+      "path": "costumes[*].sceneUids",
+      "reason": "no_such_field_in_filmybase",
+      "note": "No costume-to-scene mapping."
+    },
+    {
+      "path": "scenes[*].emotionalProgression",
+      "reason": "not_generated",
+      "note": "Only scenes with an AI scene card have it."
+    },
+    {
+      "path": "approvals[*].by",
+      "reason": "not_recorded",
+      "note": "FilmyBase records no approver for stage/shot/media approvals."
+    }
+  ]
+}

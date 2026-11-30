@@ -1,0 +1,392 @@
+openapi: 3.1.0
+info:
+  title: FilmyBase Production Bridge API
+  version: 1.0.0-draft
+  summary: DRAFT - pending director approval. Read-mostly API that lets CineFlow AI pull production blueprint snapshots.
+  description: |
+    DRAFT proposal, not implemented. CONDITIONALLY APPROVED by the director; must be corrected and validated before being frozen (see 18_DIRECTOR_DECISIONS.md). CineFlow initiates every call; FilmyBase never calls CineFlow.
+    Snapshots are immutable and numbered. Same snapshot schema as 06_PRODUCTION_BRIDGE_CONTRACT.json.
+    All timestamps ISO-8601 UTC. Errors keep FilmyBase's {error} field and add code/requestId.
+servers:
+  - url: https://FILMYBASE-BACKEND-HOST/api/bridge/v1
+    description: Placeholder host (the real Render URL is not recorded in this document).
+security:
+  - bearerAuth: []
+tags:
+  - name: discovery
+  - name: blueprint
+  - name: media
+  - name: status
+paths:
+  /health:
+    get:
+      tags: [discovery]
+      security: []
+      summary: Liveness (no project data)
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Health' }
+  /capabilities:
+    get:
+      tags: [discovery]
+      summary: Supported schema versions, limits and what this token may do
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Capabilities' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /projects:
+    get:
+      tags: [blueprint]
+      summary: Projects this integration is granted
+      x-required-scope: blueprint:read
+      parameters:
+        - { $ref: '#/components/parameters/Limit' }
+        - { $ref: '#/components/parameters/Cursor' }
+      responses:
+        '200':
+          description: One page of granted projects
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProjectList' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+  /projects/{projectId}/blueprint:
+    get:
+      tags: [blueprint]
+      summary: Complete, consistent snapshot (latest or ?revision=n)
+      x-required-scope: blueprint:read
+      parameters:
+        - { $ref: '#/components/parameters/ProjectId' }
+        - name: revision
+          in: query
+          schema: { type: integer, minimum: 1 }
+        - name: If-None-Match
+          in: header
+          schema: { type: string }
+      responses:
+        '200':
+          description: Snapshot; ETag is the snapshot SHA-256
+          headers:
+            ETag: { schema: { type: string } }
+            X-Schema-Version: { schema: { type: string } }
+          content:
+            application/json:
+              schema:
+                $ref: '06_PRODUCTION_BRIDGE_CONTRACT.json'
+        '304': { description: Not modified }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: Handover not in an exportable state (no snapshot yet)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '410': { $ref: '#/components/responses/Gone' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+  /projects/{projectId}/assets:
+    get:
+      tags: [blueprint]
+      summary: Characters, props, environments, other assets (same snapshot)
+      x-required-scope: blueprint:read
+      parameters:
+        - { $ref: '#/components/parameters/ProjectId' }
+        - { name: revision, in: query, schema: { type: integer, minimum: 1 } }
+      responses:
+        '200':
+          description: Asset sections of the snapshot
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AssetsView' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /projects/{projectId}/scenes:
+    get:
+      tags: [blueprint]
+      summary: Scenes and dialogue from the same snapshot, optionally paged
+      x-required-scope: blueprint:read
+      parameters:
+        - { $ref: '#/components/parameters/ProjectId' }
+        - { name: revision, in: query, schema: { type: integer, minimum: 1 } }
+        - { $ref: '#/components/parameters/Limit' }
+        - { $ref: '#/components/parameters/Cursor' }
+      responses:
+        '200':
+          description: Scenes view
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ScenesView' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /projects/{projectId}/revisions:
+    get:
+      tags: [blueprint]
+      summary: Published snapshots, newest first
+      x-required-scope: blueprint:read
+      parameters:
+        - { $ref: '#/components/parameters/ProjectId' }
+        - { $ref: '#/components/parameters/Limit' }
+        - { $ref: '#/components/parameters/Cursor' }
+      responses:
+        '200':
+          description: Revision list
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RevisionList' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /projects/{projectId}/revisions/{revision}/diff:
+    get:
+      tags: [blueprint]
+      summary: Entity-level diff between two snapshots
+      x-required-scope: blueprint:read
+      parameters:
+        - { $ref: '#/components/parameters/ProjectId' }
+        - { name: revision, in: path, required: true, schema: { type: integer, minimum: 1 } }
+        - { name: against, in: query, required: true, schema: { type: integer, minimum: 1 } }
+      responses:
+        '200':
+          description: Diff
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RevisionDiff' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /projects/{projectId}/export:
+    get:
+      tags: [blueprint]
+      summary: Offline ZIP package of a snapshot (streamed)
+      x-required-scope: blueprint:read
+      parameters:
+        - { $ref: '#/components/parameters/ProjectId' }
+        - { name: revision, in: query, schema: { type: integer, minimum: 1 } }
+        - name: media
+          in: query
+          schema: { type: string, enum: [none, references], default: references }
+      responses:
+        '200':
+          description: ZIP; manifest.json follows 08_OFFLINE_PACKAGE_SCHEMA.json
+          content:
+            application/zip:
+              schema: { type: string, format: binary }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '413':
+          description: Too large; retry with media=none
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+  /projects/{projectId}/media/{mediaId}:
+    get:
+      tags: [media]
+      summary: One reference file, project-scoped, range-capable
+      x-required-scope: blueprint:read
+      parameters:
+        - { $ref: '#/components/parameters/ProjectId' }
+        - { name: mediaId, in: path, required: true, schema: { type: integer } }
+        - { name: Range, in: header, schema: { type: string } }
+      responses:
+        '200':
+          description: File bytes (Cache-Control private, nosniff)
+          content:
+            '*/*':
+              schema: { type: string, format: binary }
+        '206': { description: Partial content }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /projects/{projectId}/production-status:
+    post:
+      tags: [status]
+      summary: CineFlow reports acknowledged / imported / progress (metadata only)
+      x-required-scope: status:write
+      parameters:
+        - { $ref: '#/components/parameters/ProjectId' }
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ProductionStatusReport' }
+      responses:
+        '200':
+          description: Accepted (or replay of an earlier identical report)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProductionStatusAck' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: Revision mismatch or illegal handover transition
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '422':
+          description: Semantically invalid status
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      description: Integration token (prefix fbb_). Hashed at rest, scoped, revocable. Session tokens are NOT accepted.
+  parameters:
+    ProjectId:
+      name: projectId
+      in: path
+      required: true
+      description: AI Movie project id (integer, existing FilmyBase convention)
+      schema: { type: integer, minimum: 1 }
+    Limit:
+      name: limit
+      in: query
+      schema: { type: integer, minimum: 1, maximum: 200, default: 50 }
+    Cursor:
+      name: cursor
+      in: query
+      schema: { type: string }
+  responses:
+    Unauthorized:
+      description: Missing, invalid, expired or revoked token
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+    Forbidden:
+      description: Scope missing
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+    NotFound:
+      description: Unknown OR not granted to this token (identical response)
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+    Gone:
+      description: Snapshot withdrawn
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+    RateLimited:
+      description: Too many requests
+      headers:
+        Retry-After: { schema: { type: integer } }
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+  schemas:
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error: { type: string, description: Plain-English message (existing convention) }
+        code: { type: string, examples: [snapshot_not_found] }
+        requestId: { type: string }
+        details: { type: object, additionalProperties: true }
+    Health:
+      type: object
+      required: [ok, bridgeVersion, serverTime]
+      properties:
+        ok: { type: boolean }
+        bridgeVersion: { type: string }
+        serverTime: { type: string, format: date-time }
+    Capabilities:
+      type: object
+      required: [supportedSchemaVersions, scopes, limits]
+      properties:
+        supportedSchemaVersions: { type: array, items: { type: string } }
+        scopes: { type: array, items: { type: string, enum: ['blueprint:read', 'status:write'] } }
+        limits:
+          type: object
+          properties:
+            requestsPerMinute: { type: integer }
+            exportsPerHourPerProject: { type: integer }
+            maxPackageBytes: { type: integer }
+        mediaTypes: { type: array, items: { type: string } }
+        providerFactsDisclaimer: { type: string }
+    ProjectSummary:
+      type: object
+      required: [projectId, projectUid, projectCode, title, handoverStatus]
+      properties:
+        projectId: { type: integer }
+        projectUid: { type: string, format: uuid }
+        projectCode: { type: string }
+        title: { type: string }
+        productionMode: { type: string, enum: [express, professional] }
+        handoverStatus: { type: string, enum: [not_ready, ready, exported, acknowledged, superseded_by_changes, withdrawn] }
+        latestRevision: { type: [integer, 'null'] }
+        latestSnapshotSha256: { type: [string, 'null'] }
+        latestExportedAt: { type: [string, 'null'], format: date-time }
+    ProjectList:
+      type: object
+      required: [items]
+      properties:
+        items: { type: array, items: { $ref: '#/components/schemas/ProjectSummary' } }
+        nextCursor: { type: [string, 'null'] }
+    AssetsView:
+      type: object
+      properties:
+        revision: { type: integer }
+        characters: { type: array, items: { type: object } }
+        costumes: { type: array, items: { type: object } }
+        props: { type: array, items: { type: object } }
+        environments: { type: array, items: { type: object } }
+        otherAssets: { type: array, items: { type: object } }
+        existingReferences: { type: array, items: { type: object } }
+    ScenesView:
+      type: object
+      properties:
+        revision: { type: integer }
+        scenes: { type: array, items: { type: object } }
+        dialogue: { type: array, items: { type: object } }
+        nextCursor: { type: [string, 'null'] }
+    RevisionSummary:
+      type: object
+      required: [revision, exportId, sha256, createdAt]
+      properties:
+        revision: { type: integer }
+        exportId: { type: string, format: uuid }
+        sha256: { type: string }
+        createdAt: { type: string, format: date-time }
+        createdBy: { type: [string, 'null'] }
+        reason: { type: [string, 'null'] }
+        withdrawn: { type: boolean }
+        changeSummary: { type: [object, 'null'], additionalProperties: true }
+    RevisionList:
+      type: object
+      required: [items]
+      properties:
+        items: { type: array, items: { $ref: '#/components/schemas/RevisionSummary' } }
+        nextCursor: { type: [string, 'null'] }
+    RevisionDiff:
+      type: object
+      required: [from, to, entities]
+      properties:
+        from: { type: integer }
+        to: { type: integer }
+        entities:
+          type: array
+          items:
+            type: object
+            required: [kind, uid, change]
+            properties:
+              kind: { type: string }
+              uid: { type: string, format: uuid }
+              change: { type: string, enum: [added, removed, modified, renumbered] }
+              fields: { type: array, items: { type: string } }
+    ProductionStatusReport:
+      type: object
+      required: [reportId, revision, status, reportedAt]
+      properties:
+        reportId: { type: string, format: uuid }
+        revision: { type: integer, minimum: 1 }
+        status: { type: string, enum: [acknowledged, imported, in_progress, completed, import_failed, adopted, rejected, deferred] }
+        reportedAt: { type: string, format: date-time }
+        clientVersion: { type: string }
+        progress:
+          type: object
+          description: Counts only, no media, no prompts, no costs
+          properties:
+            scenesTotal: { type: integer }
+            scenesAdopted: { type: integer }
+        message: { type: [string, 'null'], maxLength: 500 }
+    ProductionStatusAck:
+      type: object
+      required: [accepted, handoverStatus]
+      properties:
+        accepted: { type: boolean }
+        replayed: { type: boolean }
+        handoverStatus: { type: string }

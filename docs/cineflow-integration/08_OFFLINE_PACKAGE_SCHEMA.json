@@ -1,0 +1,270 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://filmybase.invalid/schemas/offline-package-manifest/1.0.0-draft",
+  "title": "FilmyBase offline production package manifest (DRAFT - pending director approval)",
+  "description": "Describes manifest.json at the root of FILMYBASE_<projectCode>_BLUEPRINT_V<revision>.zip. Shares the snapshot schema (06) with the REST bridge. CONDITIONALLY APPROVED by the director; not frozen (see 18_DIRECTOR_DECISIONS.md).",
+  "type": "object",
+  "required": [
+    "packageSchemaVersion",
+    "packageId",
+    "sourceApplication",
+    "sourceProject",
+    "snapshot",
+    "createdAt",
+    "files",
+    "missingOptionalFiles",
+    "integrity"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "packageSchemaVersion": {
+      "const": "1.0.0-draft"
+    },
+    "packageId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "sourceApplication": {
+      "type": "object",
+      "required": [
+        "name",
+        "bridgeVersion"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "const": "FilmyBase"
+        },
+        "bridgeVersion": {
+          "type": "string"
+        },
+        "buildCommit": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
+    "sourceProject": {
+      "type": "object",
+      "required": [
+        "projectId",
+        "projectUid",
+        "projectCode",
+        "projectTitle"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "projectId": {
+          "type": "integer"
+        },
+        "projectUid": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "projectCode": {
+          "type": "string",
+          "pattern": "^[A-Z0-9_-]{2,16}$"
+        },
+        "projectTitle": {
+          "type": "string"
+        }
+      }
+    },
+    "snapshot": {
+      "type": "object",
+      "required": [
+        "exportId",
+        "revision",
+        "blueprintSchemaVersion",
+        "screenplayVersion",
+        "screenplayFingerprint",
+        "blueprintFingerprint",
+        "blueprintVersion"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "exportId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "revision": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "blueprintSchemaVersion": {
+          "type": "string"
+        },
+        "screenplayVersion": {
+          "type": "integer"
+        },
+        "screenplayFingerprint": {
+          "$ref": "#/$defs/fingerprint"
+        },
+        "blueprintFingerprint": {
+          "$ref": "#/$defs/fingerprint"
+        },
+        "blueprintVersion": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      }
+    },
+    "createdAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "mediaMode": {
+      "enum": [
+        "none",
+        "references"
+      ]
+    },
+    "files": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": [
+          "path",
+          "role",
+          "bytes",
+          "sha256",
+          "required"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "path": {
+            "type": "string",
+            "pattern": "^(?!/)(?!.*\\.\\.)[A-Za-z0-9._/-]+$",
+            "description": "Server-generated safe relative path; never absolute, never contains .."
+          },
+          "role": {
+            "enum": [
+              "manifest",
+              "blueprint",
+              "screenplay",
+              "readme",
+              "reference_image",
+              "reference_audio",
+              "other"
+            ]
+          },
+          "bytes": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "sha256": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          },
+          "mime": {
+            "type": "string"
+          },
+          "required": {
+            "type": "boolean"
+          },
+          "mediaId": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        }
+      }
+    },
+    "missingOptionalFiles": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "path",
+          "reason"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "reason": {
+            "enum": [
+              "file_not_found_in_storage",
+              "excluded_by_media_none",
+              "too_large",
+              "access_denied",
+              "not_applicable"
+            ]
+          },
+          "mediaId": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "note": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "integrity": {
+      "type": "object",
+      "required": [
+        "algorithm",
+        "manifestExcludesItself"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "algorithm": {
+          "const": "sha256"
+        },
+        "manifestExcludesItself": {
+          "const": true
+        },
+        "totalBytes": {
+          "type": "integer"
+        },
+        "fileCount": {
+          "type": "integer"
+        }
+      }
+    },
+    "reader": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Advice for the importing application.",
+      "properties": {
+        "maxEntries": {
+          "type": "integer"
+        },
+        "maxTotalBytes": {
+          "type": "integer"
+        },
+        "rejectPathTraversal": {
+          "const": true
+        }
+      }
+    }
+  },
+  "$defs": {
+    "fingerprint": {
+      "type": "object",
+      "required": [
+        "algorithm",
+        "value"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "algorithm": {
+          "type": "string"
+        },
+        "value": {
+          "type": "string"
+        }
+      }
+    }
+  }
+}

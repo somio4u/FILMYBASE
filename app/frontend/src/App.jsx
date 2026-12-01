@@ -2754,7 +2754,7 @@ function ScreenplayBlock({ episodeIndex, sceneIndex, t, language, screenplay, to
   const showFeedbackForm = screenplay.feedbackFormKey === key
 
   if (!draft) {
-    const dialogueLanguage = screenplay.dialogueLanguageByKey[key] ?? 'en'
+    const dialogueLanguage = screenplay.dialogueLanguageByKey[key] ?? 'or'
     return (
       <div className="write-scene-controls">
         <select

@@ -5,7 +5,7 @@ import cors from "cors";
 import { cleanPlan, planPrompt } from "./multiScenes.js";
 import { renameInScreenplay, renameInSceneList, validRename } from "./renameCharacter.js";
 import { moveIndex, moveInArray, moveCaseSql, validMove } from "./sceneOrder.js";
-import { applyVoiceEdits, changeTotal, cleanSceneActions, wrongScriptLines, SCRIPT_NAMES } from "./voiceEdits.js";
+import { applyVoiceEdits, changeTotal, cleanSceneActions, wrongScriptLines, editLanguageFor, SCRIPT_NAMES } from "./voiceEdits.js";
 import { GoogleGenAI, Type } from "@google/genai";
 import { Pool } from "pg";
 import ScriptAwarePDF from "./mixedScriptPdf.js";
@@ -13457,7 +13457,7 @@ Do these things:
    - rewrittenElements: ONLY when the writer asks to change the whole scene or many lines at once (day instead of night, a different mood, fewer characters, shorter, another language): the COMPLETE new scene as elements, keeping everything they did not ask to change (same story, same characters unless told, same order), changing only what the instruction needs — including every dialogue and action line that mentions the old time of day. Otherwise [] (and use edits for small changes). When you use rewrittenElements, leave edits and elements empty.
 ${allowSceneActions ? `   - sceneActions: you may also work on the SCENE LIST, like the writer can: {action:"add_scene", where:"before"|"after" (this scene), intExt:"INT"|"EXT"|"INT/EXT", location:"the place, short, in capitals", timeOfDay:"DAY"|"NIGHT"|"MORNING"|"EVENING"…, oneLiner:"one or two sentences, in English, saying what happens in the new scene", minutes: about how long, write: true to have the new scene written out (usual) or false to leave it blank for the writer} — use it when the writer asks for a new scene ("add a scene after this where the four friends reach the palace"); at most 3. {action:"rename_everywhere", from:"OLD NAME", to:"NEW NAME"} — when the writer asks to change a character's NAME in the WHOLE script ("change Sula to Sulagna everywhere"): every scene is changed by the app, so use only this (not edits). {action:"delete_scene"} — ONLY when the writer clearly says to delete THIS scene; the writer is asked to confirm, and when you use it leave every other field empty. For fields you do not use give "" / 0 / false. [] when the writer asks for no scene to be added or deleted.
 ` : ""}   If they only gave context and nothing to change, leave elements, edits and rewrittenElements${allowSceneActions ? " and sceneActions" : ""} empty and say in note what you understood.
-LANGUAGE RULES (strict, for every line you write — new lines, changed lines, rewritten scenes): the writer may SPEAK to you in Odia, Hindi or English or a mix, but that never changes the language of the screenplay. The scene's own rules are: scene headings, transitions and CHARACTER names are ALWAYS English in Latin capitals (JAGANNATH, never ଜଗନ୍ନାଥ or जगन्नाथ); action lines are written in ${SCRIPT_NAMES[actionLanguage] ?? SCRIPT_NAMES.en}; dialogue and acting notes (parentheticals) are written in ${SCRIPT_NAMES[dialogueLanguage] ?? SCRIPT_NAMES.en}. Never write Hindi / Devanagari letters unless the scene's language above is Hindi. When you rewrite or change existing lines, keep their language and script exactly.
+LANGUAGE RULES (strict, for every line you write — new lines, changed lines, rewritten scenes): the writer may SPEAK to you in Odia, Hindi or English or a mix, but that never changes the language of the screenplay. The scene's own rules are: scene headings, transitions and CHARACTER names are ALWAYS English in Latin capitals (JAGANNATH, never ଜଗନ୍ନାଥ or जगन्नाथ); action lines are written in ${SCRIPT_NAMES[actionLanguage] ?? SCRIPT_NAMES.en}; dialogue and acting notes (parentheticals) are written in ${SCRIPT_NAMES[dialogueLanguage] ?? SCRIPT_NAMES.en}. Camera labels (ESTABLISHING DRONE SHOT:, WIDE SHOT:, MID SHOT:, CLOSE UP: ...) stay in English capitals, each on its own line, and the description under them is written in the scene's language. Never write Hindi / Devanagari letters unless the scene's language above is Hindi. When you rewrite a scene that has lines in another language (for example English lines in an Odia scene), write every line again in the scene's language; a writer's instruction written in English never means the screenplay words should be English.
 3. placeSaid: true only if they actually said out loud where the NEW lines should go; otherwise false.
 insertAfterLine: where the new lines go. If they said where ("after Meera's line", "at the start", "before he leaves"), the number of the existing line the new lines should come right after (0 = at the very start of the scene). Otherwise ${fallbackAfter}${fallbackAfter === existingElements.length ? " (the end)" : " (where the writer's cursor is)"}.
 note: one short friendly sentence for the writer, like a close friend talking, in the language they mostly spoke — in Odia always the casual ତୁ form (ତୁ / ତୋ / କର / କହ, never ତୁମେ / ଆପଣ) and everyday words (ସିନ୍, not ଦୃଶ୍ୟ), e.g. "ହେଇଗଲା ଭାଇ, ସିନ୍ ଶେଷରେ ମୀରାର ଡାଇଲଗ୍ ଯୋଡ଼ିଦେଲି।" — what you added, changed or removed, or what you couldn't do and why.`;
@@ -13616,6 +13616,8 @@ app.post("/api/screenplay/scene/voice", requireRole("admin"), async (req, res) =
     const heading = `${scene.intExt}. ${scene.location?.en ?? ""} - ${scene.timeOfDay}`;
     const outline = `${heading} — ${scene.oneLiner?.en ?? ""}`;
 
+    // Odia unless the scene is Hindi or the writer asks for English (see editLanguageFor); an English-saved scene is written Odia and saved as Odia
+    const editLanguage = editLanguageFor(previous.dialogueLanguage, instructionText);
     const voice = await voiceNoteToScreenplayElements({
       audioBase64,
       mimeType,
@@ -13623,8 +13625,8 @@ app.post("/api/screenplay/scene/voice", requireRole("admin"), async (req, res) =
       liveText: String(req.body.liveText ?? "").slice(0, 2000),
       sceneOutline: outline,
       existingElements,
-      dialogueLanguage: previous.dialogueLanguage ?? "or",
-      actionLanguage: previous.actionLanguage ?? previous.dialogueLanguage ?? "or",
+      dialogueLanguage: editLanguage,
+      actionLanguage: editLanguage,
       defaultInsertAfter: isDraft && Number.isInteger(req.body.cursorAfter) ? req.body.cursorAfter : undefined,
     });
     // the agent may add lines, change or remove existing ones, or write the whole scene again
@@ -13651,7 +13653,7 @@ app.post("/api/screenplay/scene/voice", requireRole("admin"), async (req, res) =
     const speakers = elements.filter((e) => e.type === "dialogue" && e.character).map((e) => e.character);
     const gone = new Set(applied.removedCharacters);
     const charactersPresent = [...new Set([...(previous.charactersPresent ?? []).filter((c) => !gone.has(String(c).toUpperCase())), ...speakers])];
-    const content = { ...previous, elements, charactersPresent, dialogueLanguage: previous.dialogueLanguage ?? "or", editedByVoice: true };
+    const content = { ...previous, elements, charactersPresent, dialogueLanguage: editLanguage, actionLanguage: editLanguage, editedByVoice: true };
     await db.query(
       "INSERT INTO screenplay_scenes (scene_list_id, episode_index, scene_index, content) VALUES ($1, $2, $3, $4)",
       [sceneListId, episodeIndex, sceneIndex, JSON.stringify(content)]
@@ -21617,7 +21619,8 @@ app.post("/api/assistant/:sceneListId/message", requireLogin, async (req, res) =
         "SELECT content FROM screenplay_scenes WHERE scene_list_id = $1 AND episode_index IS NOT DISTINCT FROM $2 AND scene_index = $3 ORDER BY created_at DESC, id DESC LIMIT 1",
         [ctx.sceneListId, Array.isArray(sl.episodeScenes) ? episodeIndex : null, sceneIndex])).rows[0];
       elements = row?.content?.elements ?? null;
-      dialogueLanguage = row?.content?.dialogueLanguage ?? null;
+      // the Buddy is told the language its edits will really be written in (Odia, unless the scene is Hindi), not a stale "English" label
+      dialogueLanguage = row?.content ? editLanguageFor(row.content.dialogueLanguage) : null;
     }
     // who may let the Buddy change the screenplay from the chat: the same people who can use the voice edit (admin and the two writer roles)
     const canAct = req.user.role === "admin" || isWriterRole(req.user.role);

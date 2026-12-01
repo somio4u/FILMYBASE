@@ -133,6 +133,17 @@ const forbiddenFor = (language) => {
   return { test: (text) => re.test(String(text).replace(SHARED_PUNCTUATION, "")) };
 };
 
+// Which language an EDIT (Buddy "Apply" or the voice orb) writes in. The writer's films are Odia, so Odia is the answer — even when the scene
+// happens to be saved as English (the "Write" dropdown used to default to English). Only two things change that: a Hindi scene stays Hindi, and
+// a writer who clearly asks for English ("in English", "translate to English") gets English.
+// "keep character names / headings / camera labels in English" is about the names, not a request for an English scene, so those phrases are ignored
+const ENGLISH_PARTS = /\b(?:names?|headings?|sluglines?|labels?|transitions?)\b[^.;]*?\benglish\b/gi;
+const ASKS_FOR_ENGLISH = /\b(?:translate|convert|change|rewrite|write|make|put)\b[^.;]*?\b(?:in|into|to)\s+english\b/i;
+export function editLanguageFor(savedLanguage, instruction = "") {
+  if (ASKS_FOR_ENGLISH.test(String(instruction ?? "").replace(ENGLISH_PARTS, " "))) return "en";
+  return savedLanguage === "hi" ? "hi" : "or";
+}
+
 export const SCRIPT_NAMES = { or: "Odia (ଓଡ଼ିଆ script — never Devanagari / Hindi script)", hi: "Hindi (Devanagari script — never Odia script)", en: "English (Latin letters)" };
 
 // every element the agent produced (new lines, replacements, whole-scene rewrites) must be in the right script

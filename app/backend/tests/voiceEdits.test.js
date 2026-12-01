@@ -80,3 +80,22 @@ test("the Odia full stop is not a wrong script (it is U+0964, shared by Odia, Hi
   assert.equal(wrongScriptLines({ rewritten: [{ type: "action", text: "मा' काळीङ्क मन्दिर प्राङ्गणे।" }] }, "or").length, 1, "real Devanagari letters are still refused");
   assert.equal(wrongScriptLines({ elements: [{ type: "action", text: "ମାଳତୀ ଆସିଲା।" }] }, "hi").length, 1, "Odia letters in a Hindi scene are still refused");
 });
+
+import { editLanguageFor } from "../voiceEdits.js";
+
+test("edits are written in Odia, even when the scene was saved as English; Hindi stays Hindi; English only when asked", () => {
+  assert.equal(editLanguageFor("en"), "or");
+  assert.equal(editLanguageFor(undefined), "or");
+  assert.equal(editLanguageFor("or"), "or");
+  assert.equal(editLanguageFor("hi"), "hi");
+  assert.equal(editLanguageFor("en", "Add FATHER and MOTHER in a cabin. Keep character names in English."), "or");
+  assert.equal(editLanguageFor("or", "Translate the scene to English"), "en");
+  assert.equal(editLanguageFor("or", "write it again in English"), "en");
+});
+
+test("the Buddy's real instruction (Odia words, 'keep character names in English') still gives an Odia scene", () => {
+  const buddy = 'Write the scene again, add FATHER and MOTHER in a cabin. MOTHER screams "ହେ ପ୍ରଭୁ! ରକ୍ଷା କର!" followed by CUT TO:. Keep character names in English.';
+  assert.equal(editLanguageFor("en", buddy), "or");
+  assert.equal(editLanguageFor("or", "Rewrite the headings and camera labels in English, the lines stay Odia"), "or");
+  assert.equal(editLanguageFor("or", "Translate this scene into English"), "en");
+});

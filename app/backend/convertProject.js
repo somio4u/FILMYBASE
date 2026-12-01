@@ -6,6 +6,7 @@
 import { buildScreenplayProject, saveScreenplayProject } from "./screenplayProject.js";
 import { assignScenesToBeats } from "./screenplayTextParser.js";
 import { createProjectLink } from "./projectLinks.js";
+import { cinematicActionLines } from "./aiMovieWritingStyle.js";
 
 const pick = (value, language) => {
   if (typeof value === "string") return value.trim();
@@ -35,6 +36,15 @@ const splitHeading = (heading) => {
   return m ? { intExt: m[1].toUpperCase().replace(/\s/g, "").replace(/\./g, ""), location: (m[2] ?? "").trim() || "LOCATION", timeOfDay: (m[3] ?? "").trim().toUpperCase() || "DAY" } : { intExt: "INT", location: String(heading ?? "").trim() || "LOCATION", timeOfDay: "DAY" };
 };
 
+// An action text: a cinematic one (camera-labelled shot lines, see aiMovieWritingStyle.js) becomes one action line per shot, in order, so the Movie
+// screenplay reads as the same shot list; any other action text travels as one paragraph exactly as before.
+function pushAction(out, text) {
+  if (!text) return;
+  const lines = cinematicActionLines(text); // each camera label on its own line, then its description lines
+  if (lines) for (const line of lines) out.push({ type: "action", character: "", text: line });
+  else out.push({ type: "action", character: "", text });
+}
+
 // an AI Movie scene's lines, as one flat list; both the current layout (content blocks) and the old one (action + dialogue lists) are read
 function blocksOf(scene, language) {
   const out = [];
@@ -48,13 +58,12 @@ function blocksOf(scene, language) {
         if (text) out.push({ type: "transition", character: "", text });
       } else {
         const text = pick(b?.text, language);
-        if (text) out.push({ type: "action", character: "", text });
+        pushAction(out, text);
       }
     }
     return out;
   }
-  const action = pick(scene?.action, language);
-  if (action) out.push({ type: "action", character: "", text: action });
+  pushAction(out, pick(scene?.action, language));
   for (const d of scene?.dialogue ?? []) { const text = pick(d?.line, language); if (text && d?.character) out.push({ type: "dialogue", character: String(d.character).toUpperCase(), characterModifier: "none", parenthetical: "", text }); }
   return out;
 }

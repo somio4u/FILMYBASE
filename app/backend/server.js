@@ -96,6 +96,8 @@ import { createDialogueDoctor, ensureDialogueDoctorSchema } from "./dialogueDoct
 import { GENRES as DOCTOR_GENRES } from "./dialogueDoctor.js";
 import { withSceneTag, tagOfScene } from "./aiMovieSceneNotes.js";
 import { withWritingStyle, dialogueStyleText } from "./writingStyleGuide.js";
+import { withAiMovieWritingStyle, cinematicTranslationNote, shotLineOf, isShotLabelLine, normalizeShotLines, cinematicActionLines, layoutCinematicElements, SHARED_FROM_AI_MOVIE_NOTE } from "./aiMovieWritingStyle.js";
+import { isSharedFromAiMovie } from "./projectLinks.js";
 import { ensureAiMovieLanguageSchema, registerAiMovieLanguageRoutes } from "./aiMovieLanguage.js";
 import { onScreenplayApproved, registerBlueprintRoutes } from "./blueprint.js";
 import { registerPlanningRoutes } from "./planning.js";
@@ -1232,9 +1234,12 @@ Every sentence must be something that takes real screen time. Never add words ju
 // The screen-only rule was missing here: in a real automatic run the script
 // editor marked whole acts 6/10 because action lines described thoughts and
 // feelings. The action language follows the scene's dialogue language.
-function buildScreenplaySystemPrompt(dialogueLanguage) {
+// `cinematic`: the project is a screenplay shared from AI Movie, so it keeps AI Movie's cinematic shot-list style (aiMovieWritingStyle.js)
+// instead of the Movie module's plain-action style, for every scene written or revised in the Movie section.
+function buildScreenplaySystemPrompt(dialogueLanguage, cinematic = false) {
   const craft = SCREENPLAY_DIALOGUE_CRAFT[dialogueLanguage] ?? SCREENPLAY_DIALOGUE_CRAFT.en;
   const actionLanguage = SCREENPLAY_ACTION_LANGUAGE_RULES[dialogueLanguage] ?? SCREENPLAY_ACTION_LANGUAGE_RULES.en;
+  if (cinematic) return withAiMovieWritingStyle(`${SCREENPLAY_BASE_PROMPT}\n\n${actionLanguage}\n\n${MOVIE_SCREEN_ONLY_RULE}\n\n${craft}\n\n${SHARED_FROM_AI_MOVIE_NOTE}`);
   return withWritingStyle(`${SCREENPLAY_BASE_PROMPT}\n\n${actionLanguage}\n\n${MOVIE_SCREEN_ONLY_RULE}\n\n${craft}`);
 }
 
@@ -4299,7 +4304,9 @@ function normalizeAiMovieSceneFormat(scene) {
   const stripBilingual = (value) => (value ? { ...value, en: stripHeading(value.en), hi: stripHeading(value.hi) } : value);
 
   const normalized = { ...scene, sceneHeading: { en: heading, hi: heading }, slugline: parseAiMovieSlugline(heading) };
-  if (scene?.action) normalized.action = stripBilingual(scene.action);
+  // the cinematic layout (aiMovieWritingStyle.js): a camera label always stands on its own line, its action on the next line(s)
+  const shotLayout = (value) => (value ? { ...value, en: normalizeShotLines(value.en), hi: normalizeShotLines(value.hi) } : value);
+  if (scene?.action) normalized.action = shotLayout(stripBilingual(scene.action));
   const hasContent = Array.isArray(scene?.content) && scene.content.length > 0;
   if (!hasContent && normalized.action) {
     const typedDialogue = splitAiMovieTypedDialogue(normalized.action);
@@ -4312,7 +4319,8 @@ function normalizeAiMovieSceneFormat(scene) {
   if (Array.isArray(scene?.content) && scene.content.length > 0) {
     const [first, ...rest] = scene.content;
     const trimmedFirst = first.type === "action" ? { ...first, text: stripBilingual(first.text) } : first;
-    normalized.content = splitAiMovieTrailingTransitions([trimmedFirst, ...rest]);
+    const laidOut = [trimmedFirst, ...rest].map((block) => (block?.type === "action" ? { ...block, text: shotLayout(block.text) } : block));
+    normalized.content = splitAiMovieTrailingTransitions(laidOut);
   }
   return normalized;
 }
@@ -5019,7 +5027,7 @@ async function generateAiMovieScreenplayBeat(priorContextText, referenceMaterial
     model: AI_MOVIE_SCREENPLAY_WRITER_MODEL_NAME,
     contents: `The story's approved layers so far:\n\n${priorContextText}${referenceBlock}${feedbackBlock}${scenesBlock}${lengthNote ? `\n\nLENGTH RULE: ${lengthNote}` : ""}\n\nNow write the scenes for this beat:\n${beat.title.en}: ${beat.description.en}${runtimeBlock}${aiMovieBeatBoundaryBlock(beat)}`,
     config: {
-      systemInstruction: withWritingStyle(lengthNote.includes("SHORT FILM") ? AI_MOVIE_SCREENPLAY_BEAT_SYSTEM_PROMPT.replace("never fewer than 2", "never fewer than 1") : AI_MOVIE_SCREENPLAY_BEAT_SYSTEM_PROMPT),
+      systemInstruction: withAiMovieWritingStyle(lengthNote.includes("SHORT FILM") ? AI_MOVIE_SCREENPLAY_BEAT_SYSTEM_PROMPT.replace("never fewer than 2", "never fewer than 1") : AI_MOVIE_SCREENPLAY_BEAT_SYSTEM_PROMPT),
       responseMimeType: "application/json",
       // A beat with a genuinely open-ended scene count (no maxItems cap —
       // some beats need well more than 4) needs more headroom than a
@@ -5086,7 +5094,7 @@ async function generateAiMovieScreenplayBeatExpansion(
     model: AI_MOVIE_SCREENPLAY_WRITER_MODEL_NAME,
     contents: `The story's approved layers so far:\n\n${priorContextText}${referenceBlock}${scenesBlock}\n\nThis beat (${beat.title.en}: ${beat.description.en}) already has these scenes, fixed -- do not repeat them:\n\n${existingBeatScenesText}\n\nWrite additional new scenes only for this same beat, covering roughly ${remainingMinutes} more minutes of screen time — about ${remainingMinutes} standard screenplay pages (roughly ${Math.round(remainingMinutes * AI_MOVIE_LINES_PER_PAGE)} formatted lines), built from real on-screen moments (actions, reactions, events), never from extra descriptive words.${aiMovieBeatBoundaryBlock(beat)}`,
     config: {
-      systemInstruction: withWritingStyle(AI_MOVIE_SCREENPLAY_BEAT_EXPAND_SYSTEM_PROMPT),
+      systemInstruction: withAiMovieWritingStyle(AI_MOVIE_SCREENPLAY_BEAT_EXPAND_SYSTEM_PROMPT),
       responseMimeType: "application/json",
       maxOutputTokens: 32768, // room for 2.5 Flash thinking, same as the first draft
       responseSchema: {
@@ -5280,7 +5288,7 @@ async function generateAiMovieScreenplaySceneRevision(
     model: GEMINI_MODEL_NAME,
     contents: `The story's approved layers so far:\n\n${priorContextText}${referenceBlock}${scenesBlock}${siblingBlock}\n\nRevise this one scene:\n\n${targetSceneText}${instructionBlock}${aiMovieBeatBoundaryBlock(beat)}`,
     config: {
-      systemInstruction: withWritingStyle(AI_MOVIE_SCREENPLAY_SCENE_REVISE_SYSTEM_PROMPT),
+      systemInstruction: withAiMovieWritingStyle(AI_MOVIE_SCREENPLAY_SCENE_REVISE_SYSTEM_PROMPT),
       responseMimeType: "application/json",
       // Raised from 4096 for the same reason as Write Dialogue below: a
       // revise can now return dialogue-bearing content, sometimes across
@@ -5391,7 +5399,7 @@ async function generateAiMovieSceneDialogue(
     model: AI_MOVIE_DIALOGUE_MODEL_NAME,
     contents: `The story's approved layers so far:\n\n${priorContextText}${referenceBlock}${briefsBlock}${scenesBlock}${siblingBlock}\n\n${taskLine}\n\n${targetSceneText}${instructionBlock}${aiMovieBeatBoundaryBlock(beat)}`,
     config: {
-      systemInstruction: withWritingStyle(AI_MOVIE_SCENE_DIALOGUE_SYSTEM_PROMPT),
+      systemInstruction: withAiMovieWritingStyle(AI_MOVIE_SCENE_DIALOGUE_SYSTEM_PROMPT),
       responseMimeType: "application/json",
       // Was 2048 -- too small once a scene carries interleaved dialogue,
       // camera direction, AND a full separate Hindi version of every block
@@ -5446,7 +5454,7 @@ async function polishAiMovieDialogue(content, { beat, characterDialogueBriefsTex
       model: AI_MOVIE_DIALOGUE_MODEL_NAME,
       contents: `Polish the dialogue of this one scene. KEEP exactly the same blocks in the same order with the same speakers, types, extensions and meaning — change only the wording of lines and parentheticals (and action text only where it is clumsy) so that each character sounds distinct, the subtext lands and the rhythm is natural, spoken, colloquial. Keep every English ("en") and Hindi ("hi") pair consistent with each other.${characterDialogueBriefsText ? `\n\nCharacter dialogue voice briefs:\n${characterDialogueBriefsText}` : ""}\n\nThis scene belongs to the beat "${beat?.title?.en ?? ""}".\n\n${AI_MOVIE_CONTENT_BLOCK_FORMAT_RULE}\n\nTHE DRAFT:\n${JSON.stringify(content)}`,
       config: {
-        systemInstruction: withWritingStyle(AI_MOVIE_SCENE_DIALOGUE_SYSTEM_PROMPT),
+        systemInstruction: withAiMovieWritingStyle(AI_MOVIE_SCENE_DIALOGUE_SYSTEM_PROMPT),
         responseMimeType: "application/json",
         maxOutputTokens: 32768,
         responseSchema: { type: Type.OBJECT, properties: { content: { type: Type.ARRAY, items: AI_MOVIE_SCENE_CONTENT_BLOCK_SCHEMA } }, required: ["content"] },
@@ -12299,7 +12307,7 @@ function estimateScreenSeconds(elements) {
   }, 0);
 }
 
-async function generateScreenplaySceneContent(deck, allScenes, sceneIndex, previousElements, controllingIdea, revision, dialogueLanguage, avoidPhrases) {
+async function generateScreenplaySceneContent(deck, allScenes, sceneIndex, previousElements, controllingIdea, revision, dialogueLanguage, avoidPhrases, cinematic = false) {
   const targetScene = allScenes[sceneIndex];
   const outlineText = allScenes.map((scene, index) => sceneOutlineLine(scene, index)).join("\n");
   const suggestedWords = suggestScreenplayWordCount(targetScene.estimatedMinutes);
@@ -12341,7 +12349,7 @@ async function generateScreenplaySceneContent(deck, allScenes, sceneIndex, previ
       model: AI_MOVIE_SCREENPLAY_WRITER_MODEL_NAME,
       contents: promptContents,
       config: {
-        systemInstruction: buildScreenplaySystemPrompt(dialogueLanguage),
+        systemInstruction: buildScreenplaySystemPrompt(dialogueLanguage, cinematic),
         responseMimeType: "application/json",
         maxOutputTokens: Math.min(MAX_GEMINI_OUTPUT_TOKENS, Math.max(24576, suggestedWords * 12)),
         responseSchema: {
@@ -12355,7 +12363,7 @@ async function generateScreenplaySceneContent(deck, allScenes, sceneIndex, previ
       },
     });
     return {
-      elements: sanitizeScreenplayElements(parsed.elements, dialogueLanguage),
+      elements: cinematic ? layoutCinematicElements(sanitizeScreenplayElements(parsed.elements, dialogueLanguage)) : sanitizeScreenplayElements(parsed.elements, dialogueLanguage),
       charactersPresent: Array.isArray(parsed.charactersPresent) ? parsed.charactersPresent : [],
     };
   }
@@ -12434,7 +12442,9 @@ app.post("/api/screenplay/scene", requireRole("admin"), async (req, res) => {
       previousRow ? previousRow.content.elements : null,
       context.scene_list_content.controllingIdea,
       undefined,
-      dialogueLanguage
+      dialogueLanguage,
+      undefined,
+      await isSharedFromAiMovie(db, sceneListId)
     );
 
     const insertResult = await db.query(
@@ -13703,7 +13713,9 @@ app.post("/api/screenplay/scene/:id/request-changes", requireRole("admin"), asyn
       previousRow ? previousRow.content.elements : null,
       context.scene_list_content.controllingIdea,
       { feedback, previous },
-      previous.dialogueLanguage ?? "en"
+      previous.dialogueLanguage ?? "en",
+      undefined,
+      await isSharedFromAiMovie(db, sceneListId)
     );
 
     const insertResult = await db.query(
@@ -20823,6 +20835,7 @@ async function translateScreenplaySceneElements(elements, sourceLanguage, target
   const pieceIndexes = elements
     .map((el, i) => {
       if (!el.text || el.type === "transition") return null;
+      if (el.type === "action" && isShotLabelLine(el.text)) return null; // a camera label stays exactly as it is
       if (el.type === "dialogue") return i;
       return textIsInLanguage(el.text, targetLanguage) ? null : i;
     })
@@ -20840,10 +20853,12 @@ async function translateScreenplaySceneElements(elements, sourceLanguage, target
     targetLanguage === "en"
       ? "Action lines become plain, simple English."
       : `Write everything as natural, everyday spoken ${targetLabel} — action lines told the way a storyteller would tell them in short, simple sentences, never bookish or word-for-word; character names stay in English capitals.\n\n${COLLOQUIAL_LANGUAGE_RULE}`;
+  // a screenplay shared from AI Movie has camera-labelled shot lines: those keep their label and their richness (aiMovieWritingStyle.js)
+  const cinematicNote = elements.some((el) => el?.type === "action" && shotLineOf(el.text)) ? `\n${cinematicTranslationNote(targetLanguage)}` : "";
 
   const parsed = await generateJsonContent({
     model: GEMINI_MODEL_NAME,
-    contents: `Translate these screenplay pieces (dialogue lines and action lines) into ${targetLabel} — the way a person would actually say the same thing, never a stiff literal translation. Preserve the exact meaning, tone, and emotional register of each piece. ${styleNote}\n\nReturn them in the same order, one per input piece (without the [label]).\n\n${lines.join("\n")}`,
+    contents: `Translate these screenplay pieces (dialogue lines and action lines) into ${targetLabel} — the way a person would actually say the same thing, never a stiff literal translation. Preserve the exact meaning, tone, and emotional register of each piece. ${styleNote}${cinematicNote}\n\nReturn them in the same order, one per input piece (without the [label]).\n\n${lines.join("\n")}`,
     config: {
       systemInstruction: `You are an expert screenplay translator producing natural ${targetLabel}, translated faithfully — never a robotic word-for-word translation.`,
       responseMimeType: "application/json",
@@ -21417,7 +21432,7 @@ async function writeOneSceneNow(sceneListId, item, dialogueLanguage) {
     revision = { feedback: item.feedback || "Write this scene again, a little better.", previous: own.content };
     language = ["en", "hi", "or"].includes(own.content.dialogueLanguage) ? own.content.dialogueLanguage : dialogueLanguage;
   }
-  const content = await generateScreenplaySceneContent(context.pitch_deck_content, allScenes, item.sceneIndex, previousRow ? previousRow.content.elements : null, context.scene_list_content.controllingIdea, revision, language);
+  const content = await generateScreenplaySceneContent(context.pitch_deck_content, allScenes, item.sceneIndex, previousRow ? previousRow.content.elements : null, context.scene_list_content.controllingIdea, revision, language, undefined, await isSharedFromAiMovie(db, sceneListId));
   await db.query("INSERT INTO screenplay_scenes (scene_list_id, episode_index, scene_index, content) VALUES ($1, $2, $3, $4)", [sceneListId, hasEpisode ? item.episodeIndex : null, item.sceneIndex, JSON.stringify(content)]);
 }
 

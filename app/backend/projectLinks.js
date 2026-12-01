@@ -174,3 +174,18 @@ export function startProjectLinkSync(db, { everyMs = 8000 } = {}) {
   }, everyMs);
   timer.unref?.();
 }
+
+// Is this Movie (film concept) a screenplay SHARED FROM AI MOVIE? Yes when it is linked to an AI Movie (project_links), or when it is a Movie draft that sits in
+// the same draft group as an AI Movie draft (a draft shared from AI Movie). Such a project keeps AI Movie's cinematic writing style while it is worked on in Movie.
+export async function isSharedFromAiMovie(db, sceneListId) {
+  const concept = (await db.query(
+    `SELECT pd.concept_id FROM scene_lists sl JOIN bit_sheets bs ON bs.id = sl.bit_sheet_id JOIN three_act_structures tas ON tas.id = bs.three_act_structure_id
+     JOIN pitch_decks pd ON pd.id = tas.pitch_deck_id WHERE sl.id = $1`, [sceneListId]).catch(() => ({ rows: [] }))).rows[0]?.concept_id;
+  if (!concept) return false;
+  const linked = await db.query("SELECT 1 FROM project_links WHERE film_concept_id = $1", [concept]).catch(() => ({ rowCount: 0 }));
+  if (linked.rowCount > 0) return true;
+  const drafted = await db.query(
+    `SELECT 1 FROM project_drafts f JOIN project_drafts a ON a.group_id = f.group_id AND a.module = 'ai_movie'
+     WHERE f.module = 'film' AND f.project_ref = $1 LIMIT 1`, [concept]).catch(() => ({ rowCount: 0 }));
+  return drafted.rowCount > 0;
+}

@@ -98,6 +98,7 @@ import { withSceneTag, tagOfScene } from "./aiMovieSceneNotes.js";
 import { withWritingStyle, dialogueStyleText } from "./writingStyleGuide.js";
 import { withAiMovieWritingStyle, cinematicTranslationNote, shotLineOf, isShotLabelLine, normalizeShotLines, cinematicActionLines, layoutCinematicElements, SHARED_FROM_AI_MOVIE_NOTE } from "./aiMovieWritingStyle.js";
 import { isSharedFromAiMovie } from "./projectLinks.js";
+import { parseReadingNames, readingContent } from "./readingNames.js";
 import { ensureAiMovieLanguageSchema, registerAiMovieLanguageRoutes } from "./aiMovieLanguage.js";
 import { onScreenplayApproved, registerBlueprintRoutes } from "./blueprint.js";
 import { registerPlanningRoutes } from "./planning.js";
@@ -21188,6 +21189,14 @@ app.post("/api/scene-lists/:id/send-to-ai-production", requireRole("admin"), asy
   }
 });
 
+// The READING version of a screenplay (?reading=1): FATHER / MOTHER / CHILD shown as natural words (see readingNames.js). It is made in memory
+// for this one download; the saved scenes are not touched, and a download without ?reading=1 keeps the real names for production use.
+function applyReadingToScenes(scenesByEpisode, names) {
+  const out = new Map();
+  for (const [episode, rows] of scenesByEpisode) out.set(episode, rows.map((row) => ({ ...row, content: readingContent(row.content, names) })));
+  return out;
+}
+
 app.get("/api/scene-lists/:id/screenplay-pdf", requireLogin, async (req, res) => {
   if (!/^\d+$/.test(req.params.id)) {
     res.status(400).json({ error: "Invalid scene list id." });
@@ -21209,7 +21218,9 @@ app.get("/api/scene-lists/:id/screenplay-pdf", requireLogin, async (req, res) =>
     return;
   }
 
-  const fileLabel = episode === null ? (isSeries ? "all-episodes" : "screenplay") : `episode-${episode + 1}`;
+  const reading = req.query.reading === "1";
+  if (reading) data.scenesByEpisode = applyReadingToScenes(data.scenesByEpisode, parseReadingNames(req.query.names));
+  const fileLabel = `${episode === null ? (isSeries ? "all-episodes" : "screenplay") : `episode-${episode + 1}`}${reading ? "-reading" : ""}`;
 
   try {
     if (req.query.format === "docx") {
@@ -21250,7 +21261,9 @@ app.get("/api/scene-lists/:id/director-screenplay", requireRole("admin"), async 
     res.status(400).json({ error: "That episode doesn't exist." });
     return;
   }
-  const fileLabel = episode === null ? (isSeries ? "all-episodes" : "screenplay") : `episode-${episode + 1}`;
+  const reading = req.query.reading === "1";
+  if (reading) data.scenesByEpisode = applyReadingToScenes(data.scenesByEpisode, parseReadingNames(req.query.names));
+  const fileLabel = `${episode === null ? (isSeries ? "all-episodes" : "screenplay") : `episode-${episode + 1}`}${reading ? "-reading" : ""}`;
   const fileBase = `${(data.deck.title?.en ?? "screenplay").replace(/[^a-z0-9]+/gi, "-")}-director-screenplay-${fileLabel}-${formatExportTimestamp()}`;
   try {
     const scenes = directorScenes(data.deck, data.sceneList, data.scenesByEpisode, { onlyEpisode: episode });

@@ -22,6 +22,7 @@ import DialogueDoctorPanel from './DialogueDoctorPanel.jsx'
 import { buildActs, groupLabel } from './screenplayActs.js'
 import ScreenplayDoctorPanel from './ScreenplayDoctorPanel.jsx'
 import { cleanForSave, collectCharacterNames } from './scriptDoc.js'
+import { DEFAULT_READING_NAMES, applyReadingNames, readingElements } from './readingNames.js'
 import { splitSceneContexts } from './sceneContexts.js'
 import './App.css'
 import { AI_ACTIVITY_EVENT, AI_WARP_EVENT } from './AiBackground.jsx'
@@ -540,6 +541,11 @@ const LABELS = {
     directorEpisode: (n) => `⬇ Episode ${n} — Director Screenplay`,
     directorFilm: '⬇ Director Screenplay',
     directorAll: '⬇ All episodes — Director Screenplay',
+    readingToggle: 'Reading names (बापा / माँ / बेटे)',
+    readingToggleHint: 'Shows FATHER / MOTHER / CHILD as natural words while you read. The saved screenplay and the normal downloads keep the real names.',
+    readingFilm: '⬇ Reading version',
+    readingEpisode: (n) => `⬇ Episode ${n} — Reading version`,
+    readingAll: '⬇ All episodes — Reading version',
     approvalRunning: (done, total) => (total ? `Preparing… ${done} of ${total} scenes` : 'Preparing…'),
     approvalReady: (name) => `✅ File ready — tap here to save ${name}`,
     syncConflict: (label, by) => `${by || 'Someone'} changed ${label} while you were on it. Your words are safe — choose:`,
@@ -1501,6 +1507,11 @@ const LABELS = {
     directorEpisode: (n) => `⬇ ଏପିସୋଡ୍ ${n} — Director Screenplay`,
     directorFilm: '⬇ Director Screenplay',
     directorAll: '⬇ ସବୁ ଏପିସୋଡ୍ — Director Screenplay',
+    readingToggle: 'ପଢ଼ିବା ନାମ (ବାପା / ମା / ପୁଅ)',
+    readingToggleHint: 'ପଢ଼ିବା ସମୟରେ FATHER / MOTHER / CHILD କୁ ସ୍ୱାଭାବିକ ଶବ୍ଦରେ ଦେଖାଏ। ସେଭ୍ ହୋଇଥିବା screenplay ଓ ସାଧାରଣ download ରେ ମୂଳ ନାମ ରହେ।',
+    readingFilm: '⬇ ପଢ଼ିବା version',
+    readingEpisode: (n) => `⬇ ଏପିସୋଡ୍ ${n} — ପଢ଼ିବା version`,
+    readingAll: '⬇ ସବୁ ଏପିସୋଡ୍ — ପଢ଼ିବା version',
     approvalRunning: (done, total) => (total ? `ପ୍ରସ୍ତୁତ ହେଉଛି… ${total} ମଧ୍ୟରୁ ${done} ଦୃଶ୍ୟ` : 'ପ୍ରସ୍ତୁତ ହେଉଛି…'),
     approvalReady: (name) => `✅ ଫାଇଲ୍ ପ୍ରସ୍ତୁତ — ${name} ସେଭ୍ କରିବାକୁ ଏଠାରେ ଦବାନ୍ତୁ`,
     syncConflict: (label, by) => `${label} ତୁମେ କାମ କରୁଥିବା ବେଳେ ${by || 'ଅନ୍ୟ ଜଣେ'} ବଦଳାଇଲେ। ତୁମ ଲେଖା ସୁରକ୍ଷିତ — ବାଛ:`,
@@ -3963,6 +3974,24 @@ function SceneRows({ scenes, t, language, episodeIndex, screenplay }) {
 // when the same character is picking up again after an action line
 // interrupted their speech -- standard format, worked out here rather than
 // asked of the AI.
+// READING VERSION. The screenplay is written with the role names FATHER / MOTHER / CHILD (that is what production, image generation and shot
+// division use). While reading, the person can switch to the natural words (बापा / माँ / बेटे, ବାପା / ମା / ପୁଅ). The switch only changes what is
+// shown; the saved screenplay never changes. The choice is remembered on this device.
+const READING_NAMES_KEY = 'filmybase.readingNames'
+function useReadingNames() {
+  const [on, setOn] = useState(() => { try { return localStorage.getItem(READING_NAMES_KEY) === '1' } catch { return false } })
+  const change = (value) => { setOn(value); try { localStorage.setItem(READING_NAMES_KEY, value ? '1' : '0') } catch { /* fine: only this page remembers it */ } }
+  return [on, change]
+}
+function ReadingNamesToggle({ t, on, onChange }) {
+  return (
+    <label className="reading-names-toggle" title={t.readingToggleHint}>
+      <input type="checkbox" checked={on} onChange={(event) => onChange(event.target.checked)} /> {t.readingToggle}
+    </label>
+  )
+}
+const readingText = (on, text, language) => (on ? applyReadingNames(text, DEFAULT_READING_NAMES, language) : text)
+
 function aiMovieDialogueCharacterCue(blocks, blockIndex) {
   const block = blocks[blockIndex]
   let cue = block.character ?? ''
@@ -4605,6 +4634,7 @@ function MovieScreenplayWorkspace({
       }))
     : [{ episodeIndex: null, title: '', scenes: sceneList.scenes ?? [], total: sceneList.totalEstimatedMinutes, target: sceneList.targetMinutes }]
   const [groupIndex, setGroupIndex] = useState(0)
+  const [readingOn, setReadingOn] = useReadingNames()
   // the page below the script (Review changes, Send to Production) depends on which episode is open
   useEffect(() => { onEpisodeChange?.({ index: groupIndex, count: groups.length }) }, [onEpisodeChange, groupIndex, groups.length])
   const [turn, setTurn] = useState('open')
@@ -5466,8 +5496,8 @@ function MovieScreenplayWorkspace({
 
   const rowsFor = (text, width) => Math.max(1, (text ?? '').split('\n').reduce((n, line) => n + Math.max(1, Math.ceil(line.length / width)), 0))
 
-  function renderElements(elements) {
-    return elements.map((element, index) => {
+  function renderElements(elements, dialogueLanguage) {
+    return (readingOn ? readingElements(elements, DEFAULT_READING_NAMES, dialogueLanguage) : elements).map((element, index) => {
       const text = screenplayText(element.text, language)
       const parenthetical = screenplayText(element.parenthetical, language)
       if (element.type === 'dialogue') {
@@ -5719,7 +5749,7 @@ function MovieScreenplayWorkspace({
                         {renderTagBox(index)}
                         {renderMobileTag(index)}
                         {d && Array.isArray(d.elements) ? (
-                          renderElements(d.elements)
+                          renderElements(d.elements, d.dialogueLanguage)
                         ) : (
                           <p className="script-outline">{s.oneLiner?.[language] ?? s.oneLiner?.en ?? ''} <span>— {t.movieScriptNotWrittenLabel}</span></p>
                         )}
@@ -5782,11 +5812,21 @@ function MovieScreenplayWorkspace({
                 const episodeUrl = group.episodeIndex === null ? `${base}?` : `${base}?episode=${group.episodeIndex}&`
                 return (
                   <div className="script-download-bar">
+                    <ReadingNamesToggle t={t} on={readingOn} onChange={setReadingOn} />
                     <DownloadChoiceButton
                       t={t}
                       label={group.episodeIndex === null ? t.screenplayDownloadFilm : t.screenplayDownloadEpisode(group.episodeIndex + 1)}
                       pdfUrl={episodeUrl}
                       excelUrl={`${episodeUrl}format=docx`}
+                      excelLabel={t.downloadFormatWord}
+                    />
+                    {/* the same screenplay with FATHER / MOTHER / CHILD as natural words, for reading; the button above keeps the real names for production */}
+                    <DownloadChoiceButton
+                      key={`reading-${group.episodeIndex}`}
+                      t={t}
+                      label={group.episodeIndex === null ? t.readingFilm : t.readingEpisode(group.episodeIndex + 1)}
+                      pdfUrl={`${episodeUrl}reading=1`}
+                      excelUrl={`${episodeUrl}reading=1&format=docx`}
                       excelLabel={t.downloadFormatWord}
                     />
                     {/* admin only (the writer's login has no access): the narrated "approval format", not the shoot format */}
@@ -5806,13 +5846,23 @@ function MovieScreenplayWorkspace({
                       />
                     )}
                     {group.episodeIndex !== null && group.episodeIndex === groups.length - 1 && (
-                      <DownloadChoiceButton
-                        t={t}
-                        label={t.screenplayDownloadAllEpisodes}
-                        pdfUrl={base}
-                        excelUrl={`${base}?format=docx`}
-                        excelLabel={t.downloadFormatWord}
-                      />
+                      <>
+                        <DownloadChoiceButton
+                          t={t}
+                          label={t.screenplayDownloadAllEpisodes}
+                          pdfUrl={base}
+                          excelUrl={`${base}?format=docx`}
+                          excelLabel={t.downloadFormatWord}
+                        />
+                        <DownloadChoiceButton
+                          key="reading-all"
+                          t={t}
+                          label={t.readingAll}
+                          pdfUrl={`${base}?reading=1`}
+                          excelUrl={`${base}?reading=1&format=docx`}
+                          excelLabel={t.downloadFormatWord}
+                        />
+                      </>
                     )}
                     {!onProgress && group.episodeIndex !== null && group.episodeIndex === groups.length - 1 && (
                       <ApprovalFormatButton key="approval-all" sceneListId={sceneList.id} all t={t} label={t.approvalButtonAll} />
@@ -9236,6 +9286,7 @@ function App() {
   const [isFillingAkhadaBeatDurations, setIsFillingAkhadaBeatDurations] = useState(false)
   const [aiMovieFillBeatDurationsNote, setAiMovieFillBeatDurationsNote] = useState(null)
   const [aiMovieLanguage, setAiMovieLanguage] = useState('hi')
+  const [aiMovieReadingOn, setAiMovieReadingOn] = useReadingNames()
   const [aiMovieExpandedStages, setAiMovieExpandedStages] = useState({})
   const [isGeneratingAiMovieScreenplayBeat, setIsGeneratingAiMovieScreenplayBeat] = useState(false)
   const [isApprovingAiMovieScreenplayBeat, setIsApprovingAiMovieScreenplayBeat] = useState(false)
@@ -15037,6 +15088,9 @@ function App() {
                                 {aiMovieLanguage === 'hi' ? '📝 Screenplay Word (.docx) डाउनलोड करो (हिंदी dialogue)' : '📝 Download screenplay Word (.docx)'}
                               </a>
                             )}
+                            {screenplayBeats.some((b) => Array.isArray(b.scenes) && b.scenes.length > 0) && aiMovieLanguage === 'hi' && (
+                              <ReadingNamesToggle t={t} on={aiMovieReadingOn} onChange={setAiMovieReadingOn} />
+                            )}
 
                             {/* One beat's card at a time, navigated with Prev/Next rather than
                                 a stacked list -- approving one auto-advances to the next, but
@@ -15271,18 +15325,18 @@ function App() {
                                             scene.content.map((block, blockIndex) =>
                                               block.type === 'dialogue' ? (
                                                 <div key={blockIndex} className="script-dialogue">
-                                                  <p className="script-character">{aiMovieDialogueCharacterCue(scene.content, blockIndex)}</p>
+                                                  <p className="script-character">{readingText(aiMovieReadingOn, aiMovieDialogueCharacterCue(scene.content, blockIndex), aiMovieLanguage)}</p>
                                                   {block.parenthetical?.en && (
                                                     <p className="script-parenthetical">
-                                                      ({block.parenthetical[aiMovieLanguage] || block.parenthetical.en})
+                                                      ({readingText(aiMovieReadingOn, block.parenthetical[aiMovieLanguage] || block.parenthetical.en, aiMovieLanguage)})
                                                     </p>
                                                   )}
-                                                  <p className="script-line">{block.line?.[aiMovieLanguage] ?? block.line?.en ?? ''}</p>
+                                                  <p className="script-line">{readingText(aiMovieReadingOn, block.line?.[aiMovieLanguage] ?? block.line?.en ?? '', aiMovieLanguage)}</p>
                                                 </div>
                                               ) : block.type === 'transition' ? (
                                                 <p key={blockIndex} className="script-transition">{block.transition}</p>
                                               ) : (
-                                                <p key={blockIndex} className="script-action">{block.text?.[aiMovieLanguage] ?? block.text?.en ?? ''}</p>
+                                                <p key={blockIndex} className="script-action">{readingText(aiMovieReadingOn, block.text?.[aiMovieLanguage] ?? block.text?.en ?? '', aiMovieLanguage)}</p>
                                               )
                                             )
                                           ) : (

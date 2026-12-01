@@ -8107,3 +8107,5 @@ body.is-script-edit-mode { overflow: hidden; }
 .board-stage { display: inline-block; align-self: flex-start; margin: 6px 0 2px; padding: 3px 10px; border-radius: 999px; font-size: 12px; font-weight: 600; background: rgba(140, 150, 255, 0.2); }
 .board-stage[data-stage="done"] { background: rgba(60, 190, 120, 0.25); }
 .board-stage[data-ok="0"][data-stage]:not([data-stage="story"]):not([data-stage="done"]) { background: rgba(255, 190, 70, 0.25); }
+
+.reading-names-toggle { display: inline-flex; align-items: center; gap: 6px; font-size: 0.85rem; cursor: pointer; margin: 4px 8px 4px 0; }
